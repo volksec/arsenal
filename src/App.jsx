@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
-  Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github
+  Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
+  List, Cloud
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -14,6 +15,8 @@ import Payloads from './components/Payloads.jsx'
 import Tools from './components/Tools.jsx'
 import ReconCommands from './components/ReconCommands.jsx'
 import ReportTemplates from './components/ReportTemplates.jsx'
+import Wordlists from './components/Wordlists.jsx'
+import SyncModal from './components/SyncModal.jsx'
 
 const NAV = [
   { id: 'dashboard',  label: 'Dashboard',   icon: LayoutDashboard },
@@ -21,6 +24,7 @@ const NAV = [
   { id: 'findings',   label: 'Findings',    icon: Bug },
   { id: 'checklists', label: 'Checklists',  icon: ListChecks },
   { id: 'payloads',   label: 'Payloads',    icon: Zap },
+  { id: 'wordlists',  label: 'Wordlists',   icon: List },
   { id: 'tools',      label: 'Tools',       icon: Wrench },
   { id: 'recon',      label: 'Recon',       icon: Terminal },
   { id: 'reports',    label: 'Reports',     icon: FileText }
@@ -28,6 +32,7 @@ const NAV = [
 
 export default function App() {
   const [view, setView] = useLocalStorage('pa::view', 'dashboard')
+  const [showSync, setShowSync] = useState(false)
 
   function handleExport() {
     const dump = exportAllData()
@@ -73,7 +78,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-semibold text-slate-100 tracking-tight">PentestArsenal</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.0 · bug bounty kit</div>
+              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.1 · bug bounty kit</div>
             </div>
           </div>
         </div>
@@ -109,6 +114,12 @@ export default function App() {
             <Upload size={14} /> Importar backup
             <input type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </label>
+          <button
+            onClick={() => setShowSync(true)}
+            className="btn-ghost w-full text-xs justify-start text-cyber-accent/80 hover:text-cyber-accent hover:bg-cyber-accent/5"
+          >
+            <Cloud size={14} /> Sync — Supabase
+          </button>
           <button onClick={handleClear} className="btn-ghost w-full text-xs justify-start text-red-400 hover:bg-red-500/10">
             <Trash2 size={14} /> Limpar tudo
           </button>
@@ -128,11 +139,14 @@ export default function App() {
           {view === 'findings'   && <Findings />}
           {view === 'checklists' && <Checklists />}
           {view === 'payloads'   && <Payloads />}
+          {view === 'wordlists'  && <Wordlists />}
           {view === 'tools'      && <Tools />}
           {view === 'recon'      && <ReconCommands />}
           {view === 'reports'    && <ReportTemplates />}
         </div>
       </main>
+
+      {showSync && <SyncModal onClose={() => setShowSync(false)} />}
     </div>
   )
 }

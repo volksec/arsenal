@@ -213,6 +213,160 @@ Foram identificadas **{{totalFindings}}** vulnerabilidades durante o engagement,
 ## Impact
 {{impact}}
 `
+  },
+  {
+    id: 'burp-oast',
+    title: 'Burp Suite — OAST / Collaborator',
+    description: 'SSRF, XXE, blind injection detectados via Burp Collaborator ou interactsh.',
+    template: `## Summary
+O endpoint \`{{endpoint}}\` é vulnerável a **{{vulnType}}** com interação out-of-band (OAST), confirmada através de callback no servidor Burp Collaborator/interactsh.
+
+## Affected Endpoint
+\`\`\`
+{{endpoint}}
+\`\`\`
+
+## Burp Collaborator Payload
+\`\`\`
+{{collaboratorPayload}}
+\`\`\`
+
+## Steps to Reproduce
+1. Configure o Burp Suite Professional e obtenha um payload do Collaborator (ou use interactsh: \`interactsh-client\`).
+2. Envie a seguinte requisição para \`{{endpoint}}\`:
+\`\`\`
+{{request}}
+\`\`\`
+3. No painel do Burp Collaborator, observe uma ou mais interações DNS/HTTP originárias do servidor alvo.
+4. {{additionalSteps}}
+
+## Collaborator Interactions (PoC)
+\`\`\`
+{{interactions}}
+\`\`\`
+
+## Impact
+{{impact}}
+
+## Suggested Remediation
+- Implementar allowlist de domínios/IPs para qualquer funcionalidade de fetch remoto.
+- Bloquear ranges privados (RFC 1918) e link-local no servidor.
+- Para XXE: desabilitar processamento de entidades externas no parser XML.
+- Para OAST em headers: sanitizar inputs que propagam para lookups DNS/HTTP.
+
+## References
+- CWE-918 (SSRF), CWE-611 (XXE), CWE-74 (Injection)
+- OWASP Testing Guide — WSTG-INPV-19
+- {{references}}
+
+**CVSS 3.1:** {{cvss}}
+`
+  },
+  {
+    id: 'caido',
+    title: 'Caido — Web Proxy Finding',
+    description: 'Template estruturado para achados capturados via Caido proxy.',
+    template: `## Vulnerability: {{title}}
+
+**Target:** {{target}}
+**Endpoint:** \`{{endpoint}}\`
+**Method:** {{method}}
+**Parameter:** \`{{param}}\`
+**Severity:** {{severity}}
+**CWE:** {{cwe}}
+
+---
+
+## Description
+{{description}}
+
+## Request (Caido Replay)
+\`\`\`http
+{{request}}
+\`\`\`
+
+## Response
+\`\`\`http
+{{response}}
+\`\`\`
+
+## Steps to Reproduce
+{{repro}}
+
+## Proof of Concept
+{{poc}}
+
+## Impact
+{{impact}}
+
+## Remediation
+{{remediation}}
+
+## References
+- {{references}}
+
+---
+**CVSS 3.1:** {{cvss}}
+**Tested with:** Caido v{{caidoVersion}}
+`
+  },
+  {
+    id: 'intigriti',
+    title: 'Intigriti — Standard Report',
+    description: 'Formato otimizado para submissão na plataforma Intigriti.',
+    template: `## Description
+{{description}}
+
+## Domain / Asset
+\`{{asset}}\`
+
+## Steps to Reproduce
+{{repro}}
+
+## Proof of Concept
+{{poc}}
+
+## Observed vs Expected
+**Observed:** {{observed}}
+**Expected:** {{expected}}
+
+## Impact
+{{impact}}
+
+## Recommended Fix
+{{remediation}}
+
+## References
+{{references}}
+
+---
+**Severity:** {{severity}}
+**CVSS 3.1:** {{cvss}}
+**CWE:** {{cwe}}
+`
+  },
+  {
+    id: 'custom-blank',
+    title: 'Custom — Template em branco',
+    description: 'Ponto de partida livre — edite o template direto neste campo.',
+    template: `# {{title}}
+
+**Data:** {{date}}
+**Alvo:** {{target}}
+**Severidade:** {{severity}}
+
+## Descrição
+{{description}}
+
+## Reprodução
+{{repro}}
+
+## Impacto
+{{impact}}
+
+## Remediação
+{{remediation}}
+`
   }
 ]
 
