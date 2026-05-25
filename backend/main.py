@@ -45,6 +45,7 @@ from config import settings
 from jobs import Job, broadcast_job_update, job_manager, job_to_dict, set_broadcast_fn
 from monitor import monitor_manager
 from system_monitor import get_stats
+from persona import SUPPORTED_COUNTRIES, generate_personas
 from tools_check import check_tools, try_install
 
 # ---------------------------------------------------------------------------
@@ -728,6 +729,45 @@ async def update_settings(
 
 
 app.include_router(settings_router)
+
+# ---------------------------------------------------------------------------
+# /api/personas
+# ---------------------------------------------------------------------------
+
+personas_router = APIRouter(prefix="/api/personas", tags=["personas"])
+
+
+class GeneratePersonasRequest(BaseModel):
+    country: str = "BR"
+    sex: str = "random"
+    min_age: int = 18
+    max_age: int = 45
+    qty: int = 1
+
+
+@personas_router.get("/countries")
+async def list_countries(_: UserInDB = Depends(get_current_user)) -> list[str]:
+    return SUPPORTED_COUNTRIES
+
+
+@personas_router.post("/generate", status_code=201)
+async def api_generate_personas(
+    req: GeneratePersonasRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> list[dict]:
+    try:
+        return generate_personas(
+            country=req.country,
+            sex=req.sex,
+            min_age=req.min_age,
+            max_age=req.max_age,
+            qty=req.qty,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+app.include_router(personas_router)
 
 # ---------------------------------------------------------------------------
 # /ws WebSocket endpoint

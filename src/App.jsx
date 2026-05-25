@@ -20,6 +20,7 @@ import ReconCommands from './components/ReconCommands.jsx'
 import ReportTemplates from './components/ReportTemplates.jsx'
 import Wordlists from './components/Wordlists.jsx'
 import SyncModal from './components/SyncModal.jsx'
+import Personas from './components/Personas.jsx'
 
 // Backend-powered modules
 import LoginPage from './components/LoginPage.jsx'
@@ -41,6 +42,7 @@ const NAV_OFFLINE = [
   { id: 'tools',      label: 'Tools',      icon: Wrench },
   { id: 'recon',      label: 'Recon',      icon: Terminal },
   { id: 'reports',    label: 'Reports',    icon: FileText },
+  { id: 'personas',   label: 'Personas',   icon: Users },
 ]
 
 const NAV_BACKEND = [
@@ -270,6 +272,7 @@ export default function App() {
           {view === 'tools'      && <Tools />}
           {view === 'recon'      && <ReconCommands />}
           {view === 'reports'    && <ReportTemplates />}
+          {view === 'personas'   && <Personas />}
 
           {/* Backend modules — require backend online */}
           {view === 'autorecon' && (

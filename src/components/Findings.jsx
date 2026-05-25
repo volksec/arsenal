@@ -1,62 +1,505 @@
-import { useMemo, useState } from 'react'
-import { Bug, Plus, Trash2, Edit3, X, Search, ExternalLink } from 'lucide-react'
+import { useMemo, useState, useRef, useCallback, useEffect } from 'react'
+import {
+  Bug, Plus, Trash2, Edit3, X, Search, ExternalLink, Upload, Image,
+  Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
+  Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
+  AlertTriangle, CheckCheck
+} from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { uid, formatDate, SEVERITY, STATUS } from '../lib/utils.js'
+import NistCard from './NistCard.jsx'
 
-const emptyForm = {
-  id: '',
-  title: '',
-  targetId: '',
-  targetName: '',
-  severity: 'medium',
-  status: 'open',
-  cvss: '',
-  vulnType: '',
-  url: '',
-  description: '',
-  reproSteps: '',
-  impact: '',
-  remediation: '',
-  references: '',
-  createdAt: '',
-  updatedAt: ''
-}
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const SCOPES = [
+  { id: 'web',      label: 'Web Application',      icon: Globe },
+  { id: 'api',      label: 'API / REST / GraphQL',  icon: Zap },
+  { id: 'mobile',   label: 'Mobile (iOS/Android)',  icon: Smartphone },
+  { id: 'cloud',    label: 'Cloud / AWS / GCP',     icon: Cloud },
+  { id: 'infra',    label: 'Infra / Rede',          icon: Server },
+  { id: 'red-team', label: 'Red Team / Physical',   icon: Target },
+  { id: 'audit',    label: 'Auditoria / Compliance', icon: ClipboardList },
+  { id: 'other',    label: 'Outro',                  icon: MapPin },
+]
 
 const VULN_TYPES = [
+  // Web
   'XSS (Reflected)', 'XSS (Stored)', 'XSS (DOM)', 'SQL Injection', 'NoSQL Injection',
-  'Command Injection', 'SSRF', 'XXE', 'IDOR', 'Broken Access Control',
+  'Command Injection', 'SSRF', 'XXE', 'IDOR / BOLA', 'Broken Access Control',
   'Authentication Bypass', 'Privilege Escalation', 'CSRF', 'Open Redirect',
   'Path Traversal / LFI', 'RFI', 'File Upload', 'RCE', 'Deserialization',
   'Race Condition', 'Business Logic', 'Information Disclosure',
   'Sensitive Data Exposure', 'Misconfiguration', 'CRLF Injection',
   'SSTI', 'Subdomain Takeover', 'JWT Issue', 'OAuth Issue', 'CORS Misconfig',
   'Rate Limiting', 'GraphQL Issue', 'Cache Poisoning', 'Prototype Pollution',
-  'Other'
+  // API
+  'Mass Assignment', 'BFLA / Function Level Auth', 'API Key Exposure',
+  'Insecure Direct Object Reference (API)', 'Improper Assets Management',
+  // Mobile
+  'Insecure Storage', 'Insecure Communication', 'WebView Vulnerability',
+  'Deep Link Hijacking', 'Sensitive Data in Logs', 'Improper Platform Usage',
+  // Cloud
+  'S3 Bucket Misconfiguration', 'IAM Privilege Escalation', 'Metadata Service (IMDS)',
+  'Container Escape', 'Exposed Cloud Credentials', 'Unrestricted Outbound Access',
+  // Infrastructure
+  'SMB / RPC Vulnerability', 'RDP Vulnerability', 'SSH Weak Config',
+  'Network Misconfiguration', 'CVE Exploitation', 'Unpatched Service',
+  'Default Credentials', 'Weak Encryption', 'Certificate Issue',
+  // Red Team
+  'Phishing', 'Physical Access', 'Social Engineering', 'Credential Stuffing',
+  // General
+  'Custom',
 ]
 
+const ENVIRONMENTS = [
+  { value: 'prod',    label: 'Produção' },
+  { value: 'staging', label: 'Staging' },
+  { value: 'homolog', label: 'Homologação' },
+  { value: 'dev',     label: 'Desenvolvimento' },
+  { value: 'internal',label: 'Interno' },
+]
+
+// CWE common options for datalist
+const COMMON_CWES = [
+  'CWE-79', 'CWE-89', 'CWE-22', 'CWE-78', 'CWE-200', 'CWE-352',
+  'CWE-918', 'CWE-611', 'CWE-639', 'CWE-434', 'CWE-307', 'CWE-287',
+  'CWE-798', 'CWE-502', 'CWE-601', 'CWE-94', 'CWE-362', 'CWE-330',
+  'CWE-284', 'CWE-285', 'CWE-400', 'CWE-863',
+]
+
+const CWE_HINTS = {
+  'CWE-79':  'Cross-site Scripting (XSS)',
+  'CWE-89':  'SQL Injection',
+  'CWE-22':  'Path Traversal',
+  'CWE-78':  'OS Command Injection',
+  'CWE-200': 'Exposure of Sensitive Information',
+  'CWE-352': 'Cross-Site Request Forgery (CSRF)',
+  'CWE-918': 'Server-Side Request Forgery (SSRF)',
+  'CWE-611': 'XML External Entity (XXE)',
+  'CWE-639': 'IDOR / BOLA',
+  'CWE-434': 'Unrestricted File Upload',
+  'CWE-307': 'Improper Restriction of Excessive Auth Attempts',
+  'CWE-287': 'Improper Authentication',
+  'CWE-798': 'Use of Hard-coded Credentials',
+  'CWE-502': 'Deserialization of Untrusted Data',
+  'CWE-601': 'Open Redirect',
+  'CWE-94':  'Code Injection / SSTI',
+  'CWE-362': 'Race Condition',
+  'CWE-330': 'Use of Insufficiently Random Values',
+  'CWE-284': 'Improper Access Control',
+  'CWE-285': 'Improper Authorization',
+  'CWE-400': 'Uncontrolled Resource Consumption',
+  'CWE-863': 'Incorrect Authorization',
+}
+
+const MAX_IMAGES    = 10
+const MAX_IMG_BYTES = 5 * 1024 * 1024        // 5 MB per image
+const WARN_LS_BYTES = 15 * 1024 * 1024       // 15 MB total storage warning
+const MAX_CVES      = 10
+
+const emptyForm = {
+  id: '',
+  title: '',
+  targetId: '',
+  targetName: '',
+  scope: 'web',
+  severity: 'medium',
+  status: 'open',
+  cvss: '',
+  cves: [],
+  cwes: [],
+  vulnType: '',
+  vulnTypeCustom: '',
+  url: '',
+  affectedComponent: '',
+  environment: '',
+  description: '',
+  reproSteps: '',
+  impact: '',
+  remediation: '',
+  references: '',
+  pocImages: [],
+  notes: '',
+  createdAt: '',
+  updatedAt: '',
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function scopeById(id) {
+  return SCOPES.find(s => s.id === id) ?? SCOPES[0]
+}
+
+function estimateLocalStorageBytes() {
+  let total = 0
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i) || ''
+      const val = localStorage.getItem(key) || ''
+      total += (key.length + val.length) * 2 // UTF-16
+    }
+  } catch {}
+  return total
+}
+
+// ── Tag input for CVEs ────────────────────────────────────────────────────────
+
+function CVETagInput({ value = [], onChange, maxTags = MAX_CVES }) {
+  const [input, setInput]             = useState('')
+  const [error, setError]             = useState('')
+  const [openNist, setOpenNist]       = useState(null) // cveId currently expanded
+
+  const CVE_RE = /^CVE-\d{4}-\d{4,}$/i
+
+  function tryAdd(raw) {
+    const id = raw.trim().toUpperCase()
+    if (!id) return
+    if (!CVE_RE.test(id)) { setError(`Formato inválido: "${id}". Use CVE-YYYY-NNNNN`); return }
+    if (value.includes(id)) { setError('CVE já adicionado'); return }
+    if (value.length >= maxTags) { setError(`Máximo de ${maxTags} CVEs`); return }
+    setError('')
+    onChange([...value, id])
+    setInput('')
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault()
+      tryAdd(input)
+    } else if (e.key === 'Backspace' && !input && value.length > 0) {
+      onChange(value.slice(0, -1))
+      setOpenNist(null)
+    }
+  }
+
+  function remove(id) {
+    onChange(value.filter(v => v !== id))
+    if (openNist === id) setOpenNist(null)
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5 items-center bg-cyber-panel border border-cyber-border rounded-md p-2 min-h-[40px] focus-within:ring-2 focus-within:ring-cyber-accent/40 focus-within:border-cyber-accent/40">
+        {value.map(id => (
+          <span key={id} className="chip font-mono text-xs text-cyber-accent border-cyber-accent/20 flex items-center gap-1">
+            {id}
+            <button
+              type="button"
+              onClick={() => setOpenNist(openNist === id ? null : id)}
+              className="hover:text-cyber-accent2 transition-colors"
+              title="Lookup NIST"
+            >
+              <Search size={9} />
+            </button>
+            <button
+              type="button"
+              onClick={() => remove(id)}
+              className="hover:text-red-400 transition-colors"
+              title="Remover"
+            >
+              <X size={9} />
+            </button>
+          </span>
+        ))}
+        <input
+          className="bg-transparent border-none outline-none text-xs text-slate-100 placeholder-slate-600 flex-1 min-w-[140px]"
+          placeholder={value.length >= maxTags ? `Máximo ${maxTags}` : 'CVE-YYYY-NNNNN, Enter'}
+          value={input}
+          onChange={e => { setInput(e.target.value); setError('') }}
+          onKeyDown={handleKey}
+          onBlur={() => input && tryAdd(input)}
+          disabled={value.length >= maxTags}
+        />
+      </div>
+      {error && <p className="text-xs text-red-400 flex items-center gap-1"><AlertCircle size={10} />{error}</p>}
+      {openNist && (
+        <div className="mt-1">
+          <NistCard cveId={openNist} onClose={() => setOpenNist(null)} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Tag input for CWEs ────────────────────────────────────────────────────────
+
+function CWETagInput({ value = [], onChange }) {
+  const [input, setInput] = useState('')
+  const [error, setError] = useState('')
+  const datalistId = 'cwe-datalist-' + Math.random().toString(36).slice(2, 6)
+
+  const CWE_RE = /^CWE-\d+$/i
+
+  function tryAdd(raw) {
+    const id = raw.trim().toUpperCase()
+    if (!id) return
+    if (!CWE_RE.test(id)) { setError(`Formato inválido: "${id}". Use CWE-NNNN`); return }
+    if (value.includes(id)) { setError('CWE já adicionado'); return }
+    setError('')
+    onChange([...value, id])
+    setInput('')
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault()
+      tryAdd(input)
+    } else if (e.key === 'Backspace' && !input && value.length > 0) {
+      onChange(value.slice(0, -1))
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <datalist id={datalistId}>
+        {COMMON_CWES.map(c => <option key={c} value={c} label={CWE_HINTS[c] ?? ''} />)}
+      </datalist>
+      <div className="flex flex-wrap gap-1.5 items-center bg-cyber-panel border border-cyber-border rounded-md p-2 min-h-[40px] focus-within:ring-2 focus-within:ring-cyber-accent/40 focus-within:border-cyber-accent/40">
+        {value.map(id => (
+          <span
+            key={id}
+            className="chip font-mono text-xs text-cyber-accent2 border-cyber-accent2/20 flex items-center gap-1"
+            title={CWE_HINTS[id.toUpperCase()] ?? id}
+          >
+            {id}
+            <button
+              type="button"
+              onClick={() => onChange(value.filter(v => v !== id))}
+              className="hover:text-red-400 transition-colors"
+            >
+              <X size={9} />
+            </button>
+          </span>
+        ))}
+        <input
+          list={datalistId}
+          className="bg-transparent border-none outline-none text-xs text-slate-100 placeholder-slate-600 flex-1 min-w-[120px]"
+          placeholder="CWE-NNNN, Enter"
+          value={input}
+          onChange={e => { setInput(e.target.value); setError('') }}
+          onKeyDown={handleKey}
+          onBlur={() => input && tryAdd(input)}
+        />
+      </div>
+      {error && <p className="text-xs text-red-400 flex items-center gap-1"><AlertCircle size={10} />{error}</p>}
+    </div>
+  )
+}
+
+// ── POC Image Upload ──────────────────────────────────────────────────────────
+
+function PocImageUpload({ images = [], onChange }) {
+  const [dragging, setDragging]       = useState(false)
+  const [lightbox, setLightbox]       = useState(null)
+  const [error, setError]             = useState('')
+  const [storageWarn, setStorageWarn] = useState(false)
+  const inputRef = useRef(null)
+
+  function readFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file.type.startsWith('image/')) { reject(new Error(`Arquivo "${file.name}" não é uma imagem`)); return }
+      if (file.size > MAX_IMG_BYTES)       { reject(new Error(`"${file.name}" excede 5 MB`)); return }
+
+      const reader = new FileReader()
+      reader.onload  = e => resolve({
+        id:       uid('poc'),
+        name:     file.name,
+        dataUrl:  e.target.result,
+        mimeType: file.type,
+        size:     file.size,
+      })
+      reader.onerror = () => reject(new Error(`Falha ao ler "${file.name}"`))
+      reader.readAsDataURL(file)
+    })
+  }
+
+  async function processFiles(files) {
+    setError('')
+    const available = MAX_IMAGES - images.length
+    const toProcess = Array.from(files).slice(0, available)
+    if (toProcess.length === 0) { setError(`Máximo de ${MAX_IMAGES} imagens atingido`); return }
+
+    const results = []
+    for (const file of toProcess) {
+      try {
+        const img = await readFile(file)
+        results.push(img)
+      } catch (err) {
+        setError(err.message)
+      }
+    }
+
+    const next = [...images, ...results]
+    onChange(next)
+
+    // Check localStorage usage
+    const bytes = estimateLocalStorageBytes()
+    setStorageWarn(bytes > WARN_LS_BYTES)
+  }
+
+  function handleDrop(e) {
+    e.preventDefault()
+    setDragging(false)
+    processFiles(e.dataTransfer.files)
+  }
+
+  function handleRemove(id) {
+    onChange(images.filter(img => img.id !== id))
+  }
+
+  function fmtSize(bytes) {
+    if (bytes < 1024) return `${bytes}B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)}KB`
+    return `${(bytes / 1024 / 1024).toFixed(1)}MB`
+  }
+
+  return (
+    <div className="space-y-2">
+      {/* Drop zone */}
+      <div
+        onDragOver={e => { e.preventDefault(); setDragging(true) }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        onClick={() => inputRef.current?.click()}
+        className={[
+          'border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors',
+          dragging
+            ? 'border-cyber-accent bg-cyber-accent/5'
+            : 'border-cyber-border hover:border-cyber-accent/40 hover:bg-cyber-panel/50',
+        ].join(' ')}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          multiple
+          className="hidden"
+          onChange={e => processFiles(e.target.files)}
+        />
+        <Upload size={18} className="mx-auto mb-1.5 text-slate-500" />
+        <p className="text-xs text-slate-400">
+          Arraste imagens ou <span className="text-cyber-accent">clique para selecionar</span>
+        </p>
+        <p className="text-[10px] text-slate-600 mt-0.5">PNG, JPEG, WEBP · máx 5MB por imagem · {images.length}/{MAX_IMAGES}</p>
+      </div>
+
+      {error && (
+        <p className="text-xs text-red-400 flex items-center gap-1">
+          <AlertCircle size={10} />{error}
+        </p>
+      )}
+
+      {storageWarn && (
+        <p className="text-xs text-yellow-400/80 flex items-center gap-1 bg-yellow-900/10 border border-yellow-700/20 rounded px-2 py-1">
+          <AlertTriangle size={10} /> Atenção: uso de localStorage acima de 15MB — imagens antigas podem não salvar.
+        </p>
+      )}
+
+      {/* Preview grid */}
+      {images.length > 0 && (
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          {images.map(img => (
+            <div key={img.id} className="relative group rounded-md overflow-hidden border border-cyber-border bg-cyber-bg">
+              <img
+                src={img.dataUrl}
+                alt={img.name}
+                className="w-full h-20 object-cover cursor-zoom-in"
+                onClick={() => setLightbox(img)}
+              />
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
+                <button
+                  onClick={() => setLightbox(img)}
+                  className="text-white hover:text-cyber-accent"
+                >
+                  <ZoomIn size={14} />
+                </button>
+                <button
+                  onClick={() => handleRemove(img.id)}
+                  className="text-white hover:text-red-400"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+              <div className="px-1 py-0.5 bg-cyber-panel border-t border-cyber-border">
+                <p className="text-[10px] text-slate-500 truncate">{img.name}</p>
+                <p className="text-[9px] text-slate-600">{fmtSize(img.size)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <button
+            onClick={() => setLightbox(null)}
+            className="absolute top-4 right-4 btn-ghost p-1 text-slate-300"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightbox.dataUrl}
+            alt={lightbox.name}
+            className="max-w-full max-h-full object-contain rounded shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          />
+          <p className="absolute bottom-4 text-xs text-slate-400">{lightbox.name}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Scope badge ───────────────────────────────────────────────────────────────
+
+function ScopeBadge({ scopeId }) {
+  const scope = scopeById(scopeId)
+  const Icon  = scope.icon
+  return (
+    <span className="chip text-xs flex items-center gap-1">
+      <Icon size={10} className="text-cyber-accent2" />
+      {scope.label}
+    </span>
+  )
+}
+
+// ── Main Findings component ───────────────────────────────────────────────────
+
 export default function Findings() {
-  const [findings, setFindings] = useLocalStorage('pa::findings', [])
-  const [targets] = useLocalStorage('pa::targets', [])
-  const [query, setQuery] = useState('')
+  const [findings, setFindings]         = useLocalStorage('pa::findings', [])
+  const [targets]                        = useLocalStorage('pa::targets', [])
+  const [query, setQuery]               = useState('')
   const [severityFilter, setSeverityFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [editing, setEditing] = useState(null)
+  const [scopeFilter, setScopeFilter]   = useState('all')
+  const [editing, setEditing]           = useState(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return findings.filter((f) => {
+    return findings.filter(f => {
       if (severityFilter !== 'all' && f.severity !== severityFilter) return false
-      if (statusFilter !== 'all' && f.status !== statusFilter) return false
+      if (statusFilter   !== 'all' && f.status   !== statusFilter)   return false
+      if (scopeFilter    !== 'all' && f.scope     !== scopeFilter)    return false
       if (!q) return true
-      return [f.title, f.vulnType, f.url, f.targetName, f.description].some((v) => (v || '').toLowerCase().includes(q))
+      const cveStr = (f.cves ?? []).join(' ')
+      const cweStr = (f.cwes ?? []).join(' ')
+      return [
+        f.title, f.vulnType, f.vulnTypeCustom, f.url,
+        f.targetName, f.description, f.affectedComponent,
+        cveStr, cweStr,
+      ].some(v => (v || '').toLowerCase().includes(q))
     }).sort((a, b) => {
       const sa = SEVERITY[a.severity]?.score ?? 0
       const sb = SEVERITY[b.severity]?.score ?? 0
       if (sb !== sa) return sb - sa
       return (b.updatedAt || '').localeCompare(a.updatedAt || '')
     })
-  }, [findings, query, severityFilter, statusFilter])
+  }, [findings, query, severityFilter, statusFilter, scopeFilter])
 
   function startNew() {
     setEditing({ ...emptyForm })
@@ -65,28 +508,37 @@ export default function Findings() {
   function save() {
     if (!editing.title.trim()) { alert('Título é obrigatório.'); return }
     const now = new Date().toISOString()
-    const target = targets.find((t) => t.id === editing.targetId)
+    const target = targets.find(t => t.id === editing.targetId)
     const targetName = target ? target.name : editing.targetName
     if (editing.id) {
-      setFindings((prev) => prev.map((f) => (f.id === editing.id ? { ...editing, targetName, updatedAt: now } : f)))
+      setFindings(prev => prev.map(f =>
+        f.id === editing.id ? { ...editing, targetName, updatedAt: now } : f
+      ))
     } else {
       const item = { ...editing, id: uid('fnd'), targetName, createdAt: now, updatedAt: now }
-      setFindings((prev) => [item, ...prev])
+      setFindings(prev => [item, ...prev])
     }
     setEditing(null)
   }
 
   function remove(id) {
     if (!confirm('Remover este finding?')) return
-    setFindings((prev) => prev.filter((f) => f.id !== id))
+    setFindings(prev => prev.filter(f => f.id !== id))
   }
+
+  // Stats
+  const stats = useMemo(() => {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
+    findings.forEach(f => { if (counts[f.severity] !== undefined) counts[f.severity]++ })
+    return counts
+  }, [findings])
 
   return (
     <>
       <PageHeader
         icon={Bug}
         title="Findings"
-        subtitle="Vulnerabilidades identificadas, com severidade, status e detalhes técnicos"
+        subtitle="Vulnerabilidades identificadas — suporte a CVE/CWE, NIST NVD, upload de evidências e contexto corporativo"
         actions={
           <button onClick={startNew} className="btn-primary">
             <Plus size={16} /> Novo finding
@@ -94,67 +546,91 @@ export default function Findings() {
         }
       />
 
+      {/* Stats bar */}
+      {findings.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-4">
+          {Object.entries(stats).filter(([, n]) => n > 0).map(([sev, n]) => (
+            <span key={sev} className={'badge text-xs ' + SEVERITY[sev]?.cls}>
+              {n} {SEVERITY[sev]?.label}
+            </span>
+          ))}
+          <span className="badge text-xs bg-slate-700/30 text-slate-400 border border-slate-600/40">
+            {findings.length} total
+          </span>
+        </div>
+      )}
+
+      {/* Filter bar */}
       <div className="card p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-6 relative">
+          <div className="md:col-span-4 relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input className="input pl-9" placeholder="Buscar..." value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input
+              className="input pl-9"
+              placeholder="Buscar por título, tipo, CVE, URL..."
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
           </div>
-          <div className="md:col-span-3">
-            <select className="input" value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
+          <div className="md:col-span-2">
+            <select className="input" value={severityFilter} onChange={e => setSeverityFilter(e.target.value)}>
               <option value="all">Severidade: todas</option>
               {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
           </div>
-          <div className="md:col-span-3">
-            <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <div className="md:col-span-2">
+            <select className="input" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
               <option value="all">Status: todos</option>
               {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
           </div>
+          <div className="md:col-span-2">
+            <select className="input" value={scopeFilter} onChange={e => setScopeFilter(e.target.value)}>
+              <option value="all">Scope: todos</option>
+              {SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </div>
+          <div className="md:col-span-2 flex items-center">
+            <span className="text-xs text-slate-500">{filtered.length} resultado{filtered.length !== 1 ? 's' : ''}</span>
+          </div>
         </div>
       </div>
 
+      {/* Table */}
       {filtered.length === 0 ? (
         <div className="card p-10 text-center text-slate-400">
-          {findings.length === 0 ? 'Nenhum finding registrado. Comece adicionando suas descobertas.' : 'Nenhum finding corresponde aos filtros.'}
+          {findings.length === 0
+            ? 'Nenhum finding registrado. Comece adicionando suas descobertas.'
+            : 'Nenhum finding corresponde aos filtros.'}
         </div>
       ) : (
         <div className="card overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wider text-slate-500 border-b border-cyber-border bg-cyber-panel/50">
-                <th className="px-4 py-2 w-24">Severidade</th>
-                <th className="px-4 py-2">Título</th>
-                <th className="px-4 py-2">Tipo</th>
-                <th className="px-4 py-2">Alvo</th>
-                <th className="px-4 py-2 w-28">Status</th>
-                <th className="px-4 py-2 w-32">Atualizado</th>
-                <th className="px-4 py-2 w-20"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((f) => (
-                <tr key={f.id} className="border-b border-cyber-border last:border-0 hover:bg-cyber-panel/30">
-                  <td className="px-4 py-3"><span className={'badge ' + SEVERITY[f.severity]?.cls}>{SEVERITY[f.severity]?.label}</span></td>
-                  <td className="px-4 py-3">
-                    <button onClick={() => setEditing({ ...f })} className="text-slate-100 hover:text-cyber-accent text-left">
-                      {f.title}
-                    </button>
-                    {f.url && <div className="text-xs text-cyber-accent/70 truncate max-w-md">{f.url}</div>}
-                  </td>
-                  <td className="px-4 py-3 text-slate-300 text-xs">{f.vulnType || '—'}</td>
-                  <td className="px-4 py-3 text-slate-300 text-xs">{f.targetName || '—'}</td>
-                  <td className="px-4 py-3"><span className={'badge ' + STATUS[f.status]?.color}>{STATUS[f.status]?.label}</span></td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{formatDate(f.updatedAt)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => setEditing({ ...f })} className="btn-ghost text-xs"><Edit3 size={13} /></button>
-                    <button onClick={() => remove(f.id)} className="btn-ghost text-xs text-red-400 hover:bg-red-500/10"><Trash2 size={13} /></button>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wider text-slate-500 border-b border-cyber-border bg-cyber-panel/50">
+                  <th className="px-4 py-2 w-24">Sev.</th>
+                  <th className="px-4 py-2">Título / URL</th>
+                  <th className="px-4 py-2 w-36">Scope</th>
+                  <th className="px-4 py-2 w-36">Tipo</th>
+                  <th className="px-4 py-2 w-28">CVEs</th>
+                  <th className="px-4 py-2 w-24">Status</th>
+                  <th className="px-4 py-2 w-28">Atualizado</th>
+                  <th className="px-4 py-2 w-20"></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map(f => (
+                  <FindingRow
+                    key={f.id}
+                    finding={f}
+                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [] })}
+                    onRemove={() => remove(f.id)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -171,83 +647,399 @@ export default function Findings() {
   )
 }
 
-function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
+// ── Table row ─────────────────────────────────────────────────────────────────
+
+function FindingRow({ finding: f, onEdit, onRemove }) {
+  const cves = f.cves ?? []
+  const displayType = f.vulnType === 'Custom' ? (f.vulnTypeCustom || 'Custom') : (f.vulnType || '—')
+
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 fade-in" onClick={onClose}>
-      <div className="bg-cyber-card border border-cyber-border rounded-lg w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-cyber-border sticky top-0 bg-cyber-card z-10">
-          <h3 className="font-semibold text-slate-100">{editing.id ? 'Editar finding' : 'Novo finding'}</h3>
-          <button onClick={onClose} className="btn-ghost"><X size={16} /></button>
+    <tr className="border-b border-cyber-border last:border-0 hover:bg-cyber-panel/30">
+      <td className="px-4 py-3">
+        <span className={'badge ' + (SEVERITY[f.severity]?.cls ?? '')}>
+          {SEVERITY[f.severity]?.label ?? f.severity}
+        </span>
+      </td>
+      <td className="px-4 py-3">
+        <button
+          onClick={onEdit}
+          className="text-slate-100 hover:text-cyber-accent text-left font-medium leading-snug"
+        >
+          {f.title}
+        </button>
+        {f.url && (
+          <div className="text-xs text-cyber-accent/60 truncate max-w-xs mt-0.5">{f.url}</div>
+        )}
+        {f.affectedComponent && (
+          <div className="text-xs text-slate-500 truncate max-w-xs">{f.affectedComponent}</div>
+        )}
+        {(f.pocImages ?? []).length > 0 && (
+          <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-500 mt-0.5">
+            <Image size={9} /> {f.pocImages.length} POC
+          </span>
+        )}
+      </td>
+      <td className="px-4 py-3">
+        {f.scope && <ScopeBadge scopeId={f.scope} />}
+      </td>
+      <td className="px-4 py-3 text-slate-300 text-xs">{displayType}</td>
+      <td className="px-4 py-3">
+        {cves.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {cves.slice(0, 2).map(id => (
+              <span key={id} className="chip font-mono text-[10px] text-cyber-accent border-cyber-accent/20">
+                {id}
+              </span>
+            ))}
+            {cves.length > 2 && (
+              <span className="chip text-[10px] text-slate-500">+{cves.length - 2}</span>
+            )}
+          </div>
+        ) : (
+          <span className="text-slate-600 text-xs">—</span>
+        )}
+      </td>
+      <td className="px-4 py-3">
+        <span className={'badge ' + (STATUS[f.status]?.color ?? '')}>
+          {STATUS[f.status]?.label ?? f.status}
+        </span>
+      </td>
+      <td className="px-4 py-3 text-xs text-slate-500">{formatDate(f.updatedAt)}</td>
+      <td className="px-4 py-3 text-right whitespace-nowrap">
+        <button onClick={onEdit}   className="btn-ghost p-1.5 text-xs"><Edit3 size={13} /></button>
+        <button onClick={onRemove} className="btn-ghost p-1.5 text-xs text-red-400 hover:bg-red-500/10"><Trash2 size={13} /></button>
+      </td>
+    </tr>
+  )
+}
+
+// ── Modal ─────────────────────────────────────────────────────────────────────
+
+function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
+  const [activeTab, setActiveTab]   = useState('basic')   // basic | technical | evidence | notes
+  const [showNistAll, setShowNistAll] = useState(false)
+
+  function upd(patch) {
+    setEditing(prev => ({ ...prev, ...patch }))
+  }
+
+  const cves      = editing.cves      ?? []
+  const cwes      = editing.cwes      ?? []
+  const pocImages = editing.pocImages ?? []
+
+  const tabs = [
+    { id: 'basic',     label: 'Básico' },
+    { id: 'technical', label: 'Técnico' },
+    { id: 'evidence',  label: `Evidências${pocImages.length ? ` (${pocImages.length})` : ''}` },
+    { id: 'notes',     label: 'Notas' },
+  ]
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-cyber-card border border-cyber-border rounded-lg w-full max-w-3xl max-h-[94vh] flex flex-col shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-cyber-border shrink-0">
+          <h3 className="font-semibold text-slate-100">
+            {editing.id ? 'Editar finding' : 'Novo finding'}
+          </h3>
+          <button onClick={onClose} className="btn-ghost p-1"><X size={16} /></button>
         </div>
 
-        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="md:col-span-2">
-            <label className="label">Título *</label>
-            <input className="input" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="Ex.: Stored XSS no campo de comentário" />
-          </div>
-
-          <div>
-            <label className="label">Alvo</label>
-            <select className="input" value={editing.targetId} onChange={(e) => setEditing({ ...editing, targetId: e.target.value })}>
-              <option value="">— Não vinculado —</option>
-              {targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label">Tipo de vulnerabilidade</label>
-            <select className="input" value={editing.vulnType} onChange={(e) => setEditing({ ...editing, vulnType: e.target.value })}>
-              <option value="">— Selecione —</option>
-              {VULN_TYPES.map((v) => <option key={v}>{v}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className="label">Severidade</label>
-            <select className="input" value={editing.severity} onChange={(e) => setEditing({ ...editing, severity: e.target.value })}>
-              {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label">Status</label>
-            <select className="input" value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
-              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className="label">CVSS</label>
-            <input className="input font-mono text-xs" value={editing.cvss} onChange={(e) => setEditing({ ...editing, cvss: e.target.value })} placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" />
-          </div>
-          <div>
-            <label className="label">URL afetada</label>
-            <input className="input" value={editing.url} onChange={(e) => setEditing({ ...editing, url: e.target.value })} placeholder="https://app.example.com/path?param=" />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="label">Descrição</label>
-            <textarea className="input min-h-[80px]" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
-          </div>
-          <div className="md:col-span-2">
-            <label className="label">Passos para reproduzir</label>
-            <textarea className="input min-h-[100px] font-mono text-xs" value={editing.reproSteps} onChange={(e) => setEditing({ ...editing, reproSteps: e.target.value })} placeholder="1. Acesse...&#10;2. Envie payload...&#10;3. Observe..." />
-          </div>
-          <div className="md:col-span-2">
-            <label className="label">Impacto</label>
-            <textarea className="input min-h-[60px]" value={editing.impact} onChange={(e) => setEditing({ ...editing, impact: e.target.value })} />
-          </div>
-          <div className="md:col-span-2">
-            <label className="label">Remediação sugerida</label>
-            <textarea className="input min-h-[60px]" value={editing.remediation} onChange={(e) => setEditing({ ...editing, remediation: e.target.value })} />
-          </div>
-          <div className="md:col-span-2">
-            <label className="label">Referências</label>
-            <textarea className="input min-h-[50px] font-mono text-xs" value={editing.references} onChange={(e) => setEditing({ ...editing, references: e.target.value })} placeholder="OWASP, CWE-79, PortSwigger, etc." />
-          </div>
+        {/* Tabs */}
+        <div className="flex border-b border-cyber-border px-5 shrink-0">
+          {tabs.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setActiveTab(t.id)}
+              className={[
+                'px-4 py-2.5 text-xs font-medium transition-colors border-b-2 -mb-px',
+                activeTab === t.id
+                  ? 'border-cyber-accent text-cyber-accent'
+                  : 'border-transparent text-slate-500 hover:text-slate-300',
+              ].join(' ')}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
-        <div className="px-5 py-3 border-t border-cyber-border flex justify-end gap-2 bg-cyber-card sticky bottom-0">
-          <button onClick={onClose} className="btn-secondary">Cancelar</button>
-          <button onClick={onSave} className="btn-primary">Salvar finding</button>
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5">
+
+          {/* ── Tab: Básico ── */}
+          {activeTab === 'basic' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label">Título *</label>
+                <input
+                  className="input"
+                  value={editing.title}
+                  onChange={e => upd({ title: e.target.value })}
+                  placeholder="Ex.: Stored XSS no campo de comentário"
+                  autoFocus
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Alvo</label>
+                  <select className="input" value={editing.targetId} onChange={e => upd({ targetId: e.target.value })}>
+                    <option value="">— Não vinculado —</option>
+                    {targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Scope</label>
+                  <select className="input" value={editing.scope} onChange={e => upd({ scope: e.target.value })}>
+                    {SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Severidade</label>
+                  <select className="input" value={editing.severity} onChange={e => upd({ severity: e.target.value })}>
+                    {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Status</label>
+                  <select className="input" value={editing.status} onChange={e => upd({ status: e.target.value })}>
+                    {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Tipo de vulnerabilidade</label>
+                  <select
+                    className="input"
+                    value={editing.vulnType}
+                    onChange={e => upd({ vulnType: e.target.value, vulnTypeCustom: e.target.value !== 'Custom' ? editing.vulnTypeCustom : '' })}
+                  >
+                    <option value="">— Selecione —</option>
+                    {VULN_TYPES.map(v => <option key={v}>{v}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Ambiente</label>
+                  <select className="input" value={editing.environment} onChange={e => upd({ environment: e.target.value })}>
+                    <option value="">— Selecione —</option>
+                    {ENVIRONMENTS.map(e => <option key={e.value} value={e.value}>{e.label}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              {editing.vulnType === 'Custom' && (
+                <div>
+                  <label className="label">Tipo customizado</label>
+                  <input
+                    className="input"
+                    value={editing.vulnTypeCustom}
+                    onChange={e => upd({ vulnTypeCustom: e.target.value })}
+                    placeholder="Descreva o tipo de vulnerabilidade"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="label">URL afetada</label>
+                <input
+                  className="input font-mono text-xs"
+                  value={editing.url}
+                  onChange={e => upd({ url: e.target.value })}
+                  placeholder="https://app.example.com/path?param="
+                />
+              </div>
+
+              <div>
+                <label className="label">Componente afetado</label>
+                <input
+                  className="input"
+                  value={editing.affectedComponent}
+                  onChange={e => upd({ affectedComponent: e.target.value })}
+                  placeholder="Ex.: Login API endpoint, AWS S3 bucket prod-backups"
+                />
+              </div>
+
+              <div>
+                <label className="label">Descrição</label>
+                <textarea
+                  className="input min-h-[90px]"
+                  value={editing.description}
+                  onChange={e => upd({ description: e.target.value })}
+                  placeholder="Descreva a vulnerabilidade encontrada..."
+                />
+              </div>
+
+              <div>
+                <label className="label">Impacto</label>
+                <textarea
+                  className="input min-h-[70px]"
+                  value={editing.impact}
+                  onChange={e => upd({ impact: e.target.value })}
+                  placeholder="Qual o impacto de negócio / técnico desta vulnerabilidade?"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ── Tab: Técnico ── */}
+          {activeTab === 'technical' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label">CVSS Vector</label>
+                <input
+                  className="input font-mono text-xs"
+                  value={editing.cvss}
+                  onChange={e => upd({ cvss: e.target.value })}
+                  placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+                />
+              </div>
+
+              <div>
+                <label className="label flex items-center gap-1.5">
+                  <Tag size={11} className="text-cyber-accent" />
+                  CVEs
+                  <span className="text-slate-600 normal-case tracking-normal font-normal">
+                    — pressione Enter ou vírgula para adicionar
+                  </span>
+                </label>
+                <CVETagInput
+                  value={cves}
+                  onChange={v => upd({ cves: v })}
+                />
+                {cves.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNistAll(v => !v)}
+                    className="mt-2 text-xs text-cyber-accent/70 hover:text-cyber-accent flex items-center gap-1"
+                  >
+                    {showNistAll ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    {showNistAll ? 'Ocultar dados NIST' : `Buscar dados NIST para ${cves.length} CVE${cves.length > 1 ? 's' : ''}`}
+                  </button>
+                )}
+                {showNistAll && cves.length > 0 && (
+                  <div className="mt-3 space-y-3">
+                    {cves.map(id => (
+                      <NistCard key={id} cveId={id} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="label flex items-center gap-1.5">
+                  <Tag size={11} className="text-cyber-accent2" />
+                  CWEs
+                  <span className="text-slate-600 normal-case tracking-normal font-normal">
+                    — pressione Enter ou vírgula para adicionar
+                  </span>
+                </label>
+                <CWETagInput
+                  value={cwes}
+                  onChange={v => upd({ cwes: v })}
+                />
+              </div>
+
+              <div>
+                <label className="label">Passos para reproduzir</label>
+                <textarea
+                  className="input min-h-[110px] font-mono text-xs"
+                  value={editing.reproSteps}
+                  onChange={e => upd({ reproSteps: e.target.value })}
+                  placeholder={'1. Acesse...\n2. Envie payload...\n3. Observe a resposta...'}
+                />
+              </div>
+
+              <div>
+                <label className="label">Remediação sugerida</label>
+                <textarea
+                  className="input min-h-[70px]"
+                  value={editing.remediation}
+                  onChange={e => upd({ remediation: e.target.value })}
+                  placeholder="Descreva a correção recomendada..."
+                />
+              </div>
+
+              <div>
+                <label className="label">Referências</label>
+                <textarea
+                  className="input min-h-[60px] font-mono text-xs"
+                  value={editing.references}
+                  onChange={e => upd({ references: e.target.value })}
+                  placeholder="OWASP Top 10, PortSwigger, CVE-YYYY-NNNN, RFC..."
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ── Tab: Evidências ── */}
+          {activeTab === 'evidence' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label flex items-center gap-1.5">
+                  <Image size={11} className="text-cyber-accent" />
+                  Imagens / Screenshots (POC)
+                </label>
+                <p className="text-xs text-slate-500 mb-2">
+                  As imagens são armazenadas como base64 no localStorage. Máx. {MAX_IMAGES} imagens, 5MB cada.
+                </p>
+                <PocImageUpload
+                  images={pocImages}
+                  onChange={v => upd({ pocImages: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ── Tab: Notas ── */}
+          {activeTab === 'notes' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label flex items-center gap-1.5">
+                  <Lock size={11} className="text-yellow-500" />
+                  Notas privadas
+                  <span className="text-slate-600 normal-case tracking-normal font-normal">
+                    — não exportadas por padrão
+                  </span>
+                </label>
+                <div className="flex items-start gap-2 bg-yellow-900/10 border border-yellow-700/20 rounded-md px-3 py-2 mb-2">
+                  <Lock size={12} className="text-yellow-500 mt-0.5 shrink-0" />
+                  <p className="text-xs text-yellow-400/80">
+                    Notas privadas do testador — credenciais temporárias, observações internas, links de referência. Não incluídas nos relatórios exportados por padrão.
+                  </p>
+                </div>
+                <textarea
+                  className="input min-h-[200px] font-mono text-xs"
+                  value={editing.notes}
+                  onChange={e => upd({ notes: e.target.value })}
+                  placeholder="Notas internas, tokens temporários, links de ferramentas usadas, observações..."
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-cyber-border flex items-center justify-between shrink-0 bg-cyber-card">
+          <div className="text-xs text-slate-600">
+            {editing.id && editing.updatedAt && `Atualizado ${formatDate(editing.updatedAt)}`}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="btn-secondary">Cancelar</button>
+            <button onClick={onSave}  className="btn-primary">
+              {editing.id ? 'Salvar alterações' : 'Criar finding'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

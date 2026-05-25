@@ -1,26 +1,39 @@
 # PentestArsenal
 
-Workspace web profissional para **pentesters** e caçadores de **bug bounty**, construído em React + Vite + Tailwind. Funciona 100% no navegador, sem backend, com persistência em `localStorage` e backup/restore em JSON.
+Workspace web profissional para **pentesters** e caçadores de **bug bounty**, construído em React + Vite + Tailwind. Funciona 100% no navegador (modo offline) com persistência em `localStorage` e, opcionalmente, com um backend Python para automação avançada.
 
-## Módulos
+## Módulos Offline
 
 - **Dashboard** — visão geral de alvos, findings, severidades e atalhos.
 - **Targets / Escopo** — cadastro de programas (HackerOne, Bugcrowd, etc.) com escopo in/out, status e notas.
-- **Findings** — tracker de vulnerabilidades com severidade, status, CVSS, repro, impacto, remediação e referências; filtros e busca.
+- **Findings** — tracker de vulnerabilidades com severidade, status, CVSS 3.1, CVE/CWE multi-tag, integração NIST NVD, upload de POC (base64), repro, impacto, remediação e notas privadas; filtros avançados por escopo, tipo, severidade e status.
 - **Checklists** — OWASP Top 10 (2021), OWASP API Security Top 10 (2023), Recon Checklist e Pre-Report QA, com progresso por alvo.
 - **Payloads** — biblioteca curada (XSS, SQLi, SSRF, LFI, CMDi, XXE, Open Redirect, SSTI, JWT, CSRF/CORS, miscelânea) com copy-to-clipboard.
-- **Tools** — calculadora **CVSS 3.1**, **encoder/decoder** multi-formato (Base64, URL, Hex, HTML, Unicode, Binary, ROT13), **JWT decoder** com alerts, **hash generator** (MD5/SHA-1/256/384/512), **security headers analyzer** com score, **gerador de UUID/tokens/senhas**.
-- **Recon** — comandos parametrizáveis (subfinder, amass, httpx, dnsx, naabu, nmap, ffuf, feroxbuster, katana, nuclei, sqlmap, etc.) — preencha as variáveis uma vez e gere os comandos prontos.
-- **Reports** — templates Markdown estilo HackerOne / Bugcrowd / Pentest Executive com variáveis editáveis, preview ao vivo e export `.md`.
+- **Wordlists** — 5 wordlists builtin (diretórios, parâmetros, extensões, subdomínios, paths de API REST) + CRUD para wordlists customizadas, download `.txt`.
+- **Tools** — calculadora **CVSS 3.1**, **encoder/decoder** multi-formato, **JWT decoder**, **hash generator**, **security headers analyzer**, **UUID/token generator**, **gerador CPF/CNPJ em massa** com validador.
+- **Recon** — comandos parametrizáveis (subfinder, amass, httpx, nuclei, sqlmap, etc.) + grupos de **Google Dorks**, **Shodan Dorks** e **GitHub Dorks**.
+- **Reports** — templates Markdown (HackerOne, Bugcrowd, Pentest Executive, Burp Suite/OAST, Caido, Intigriti, Custom) com preview renderizado, variáveis editáveis e export PDF nativo.
+- **Personas** — gerador de identidades fictícias (BR + 13 países) para ambientes de teste autorizados; campos completos (CPF, RG válidos para BR; IDs locais para outros países), export JSON.
+
+## Módulos Backend (Python FastAPI)
+
+- **Auto Recon** — pipeline de 7 etapas (subfinder → dnsx → httpx → gowitness → ffuf → nuclei → nikto) com filas, pause/resume/cancel e live log via WebSocket.
+- **System** — monitoramento de CPU, memória, disco, rede; checagem e auto-install de tools.
+- **Logs** — visualizador de logs com filtros de nível, source e texto.
+- **Monitors** — monitores de URLs/arquivos para detecção automática de novos targets.
+- **Users** — gestão de usuários com roles admin/user (somente admin).
+- **Settings** — configuração de concorrência, retenção, HTTPS e CORS.
 
 ## Stack
 
-- React 18 + Vite 5
-- TailwindCSS 3 (modo dark)
-- lucide-react (ícones)
-- Sem backend — tudo client-side. Dados em `localStorage` (chave prefixada `pa::`)
+- **Frontend**: React 18 + Vite 5, TailwindCSS 3 (tema dark cyberpunk), lucide-react
+- **Backend**: FastAPI, Uvicorn, JWT auth (python-jose), bcrypt (passlib), asyncio, psutil, APScheduler
+- **Testes**: Vitest + jsdom (frontend), pytest + pytest-asyncio (backend)
+- **Docker**: suporte via `Dockerfile` + `docker-compose.yml`
 
 ## Como rodar
+
+### Frontend (modo offline)
 
 ```bash
 # requer Node.js 18+
@@ -28,70 +41,111 @@ npm install
 npm run dev      # http://localhost:5173
 ```
 
-Build de produção:
+### Backend (módulos avançados)
 
 ```bash
-npm run build
-npm run preview  # http://localhost:4173
+# Windows
+backend\start.bat
+
+# Linux/macOS
+bash backend/start.sh
 ```
 
-## Backup & restauração
+O backend sobe em `http://localhost:5000`. Credenciais padrão: `admin / admin123` (troque imediatamente).
+
+### Docker
+
+```bash
+docker compose up -d
+# http://localhost:5000
+```
+
+## Testes
+
+```bash
+# Frontend
+npm test              # modo watch
+npm run test:run      # uma vez
+npm run test:coverage # cobertura
+
+# Backend
+cd backend
+pip install pytest pytest-asyncio
+pytest tests/ -v
+```
+
+## Personas Fictícias
+
+O módulo **Personas** gera identidades 100% fictícias para uso em formulários de teste, seed de banco de dados, QA e CTF:
+
+- **Brasil**: CPF com dígitos verificadores corretos (algoritmo Receita Federal), RG, dados de todos os 27 estados, 6 domínios de e-mail nacionais.
+- **Internacional**: 13 países (US, GB, DE, FR, ES, IT, PT, AU, CA, AR, MX, CO, JP) com formatos de telefone e documento locais.
+- Gere de 1 a 100 personas, filtre por país/sexo/faixa etária, exporte JSON, copie campo a campo.
+- Endpoint backend: `POST /api/personas/generate`.
+
+## CVE / NIST NVD
+
+No módulo **Findings**, cada CVE adicionado pode ser consultado na [NIST NVD](https://nvd.nist.gov/) diretamente do navegador:
+
+- Busca com cache de 1h no `localStorage` para evitar sobrecarga da API.
+- Exibe score CVSS V3.1/V3.0/V2, severidade, vetor, CWEs, referências e descrição em inglês.
+- Timeout de 8s com retry automático em erros 5xx.
+
+## Backup & Restauração
 
 Use os botões no rodapé da sidebar:
 
-- **Exportar backup** — gera `pentest-arsenal-backup-<timestamp>.json` com tudo.
+- **Exportar backup** — gera `pentest-arsenal-backup-<timestamp>.json`.
 - **Importar backup** — restaura a partir de um JSON exportado.
-- **Limpar tudo** — apaga todas as chaves `pa::*` do `localStorage`.
+- **Sync Supabase** — sincronização opcional via Supabase REST (sem SDK extra).
+- **Limpar tudo** — apaga todos os dados locais.
 
 ## Estrutura
 
 ```
 pentest-arsenal/
-├── index.html
-├── package.json
-├── vite.config.js
-├── tailwind.config.js
-├── postcss.config.js
-└── src/
-    ├── main.jsx
-    ├── App.jsx
-    ├── index.css
-    ├── hooks/
-    │   └── useLocalStorage.js
-    ├── lib/
-    │   └── utils.js
-    ├── data/
-    │   ├── checklists.js
-    │   ├── payloads.js
-    │   ├── reconCommands.js
-    │   └── reportTemplates.js
-    └── components/
-        ├── PageHeader.jsx
-        ├── CopyButton.jsx
-        ├── Dashboard.jsx
-        ├── Targets.jsx
-        ├── Findings.jsx
-        ├── Checklists.jsx
-        ├── Payloads.jsx
-        ├── ReconCommands.jsx
-        ├── ReportTemplates.jsx
-        ├── Tools.jsx
-        └── tools/
-            ├── CvssCalculator.jsx
-            ├── EncoderTool.jsx
-            ├── JwtDecoder.jsx
-            ├── HashTool.jsx
-            ├── HeaderAnalyzer.jsx
-            └── UuidGenerator.jsx
+├── backend/                  # FastAPI backend
+│   ├── main.py               # App principal + todos os routers
+│   ├── auth.py               # JWT + gestão de usuários
+│   ├── jobs.py               # Fila de jobs assíncrona
+│   ├── pipeline.py           # Pipeline de recon (7 etapas)
+│   ├── persona.py            # Gerador de personas (mirror Python)
+│   ├── monitor.py            # Monitores de URL/arquivo
+│   ├── system_monitor.py     # Métricas psutil
+│   ├── cleanup.py            # Limpeza automática agendada
+│   ├── config.py             # Pydantic Settings
+│   ├── tools_check.py        # Checagem e install de tools
+│   ├── requirements.txt
+│   ├── start.sh / start.bat
+│   └── tests/
+│       └── test_persona.py
+├── src/
+│   ├── lib/
+│   │   ├── api.js            # Cliente HTTP para o backend
+│   │   ├── nistApi.js        # Fetch NIST NVD com cache
+│   │   ├── personaGen.js     # Gerador de personas (JS)
+│   │   ├── printReport.js    # Export PDF via print window
+│   │   ├── sync.js           # Sync Supabase
+│   │   └── utils.js
+│   ├── components/           # Todos os módulos React
+│   └── tests/
+│       ├── personaGen.test.js
+│       └── nistApi.test.js
+├── Dockerfile
+├── docker-compose.yml
+└── README.md
 ```
 
-## Aviso ético
+## Roadmap
 
-Esta aplicação é destinada a **testes em ambientes autorizados** — laboratórios próprios, contratos de pentest assinados e programas oficiais de bug bounty. **Não** a use para testar sistemas para os quais você não tenha autorização explícita. O autor não se responsabiliza por uso indevido.
+- [ ] Integração com HackerOne / Bugcrowd APIs via proxy backend
+- [ ] OCR de screenshots para extração automática de evidências
+- [ ] Export para Notion / Jira / Slack
+- [ ] EPSS score + CISA KEV overlay nos CVEs
+- [ ] ExploitDB lookup por CVE
+- [ ] Relatórios em PDF server-side (WeasyPrint)
+- [ ] Assistente IA para sugestão de payloads e análise de findings
 
-## Próximos passos sugeridos
+## Aviso Ético
 
-- Adicionar suporte a Markdown rendering no preview de reports.
-- Sincronização opcional via WebDAV / Git / Supabase.
-- Templates extras (Burp Suite, Caido) e wordlists customizadas.
-- Integração com APIs de programas (HackerOne, Bugcrowd) via proxy próprio.
+Esta aplicação é destinada a **testes em ambientes autorizados** — laboratórios próprios, contratos de pentest assinados e programas oficiais de bug bounty. **Não** a use para testar sistemas sem autorização explícita. Os dados de personas são 100% fictícios. O autor não se responsabiliza por uso indevido.
