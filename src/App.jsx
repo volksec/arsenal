@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -33,6 +33,7 @@ import UserManagement from './components/UserManagement.jsx'
 import BackendSettings from './components/BackendSettings.jsx'
 import AIAssistant from './components/AIAssistant.jsx'
 import BugPrograms from './components/BugPrograms.jsx'
+import SysReptor from './components/SysReptor.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -50,6 +51,7 @@ const NAV_OFFLINE = [
 const NAV_BACKEND = [
   { id: 'autorecon',   label: 'Auto Recon',   icon: Crosshair },
   { id: 'programs',    label: 'Bug Programs', icon: Trophy },
+  { id: 'sysreptor',   label: 'SysReptor',    icon: RefreshCw },
   { id: 'system',      label: 'System',       icon: Activity },
   { id: 'blogs',       label: 'Logs',         icon: ScrollText },
   { id: 'monitors',    label: 'Monitors',     icon: Radio },
@@ -282,6 +284,11 @@ export default function App() {
           {view === 'programs' && (
             backendUser
               ? <BugPrograms />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
+          {view === 'sysreptor' && (
+            backendUser
+              ? <SysReptor />
               : <BackendGate onLogin={() => setShowLogin(true)} />
           )}
           {view === 'autorecon' && (

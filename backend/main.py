@@ -47,6 +47,7 @@ from monitor import monitor_manager
 from system_monitor import get_stats
 from ai_assistant import ai_router
 from bug_programs import programs_router
+from sysreptor import sysreptor_router
 from integrations import integrations_router
 from ocr_service import ocr_router
 from pdf_export import pdf_router
@@ -778,6 +779,7 @@ app.include_router(pdf_router)
 app.include_router(ocr_router)
 app.include_router(integrations_router)
 app.include_router(programs_router)
+app.include_router(sysreptor_router)
 
 # ---------------------------------------------------------------------------
 # /ws WebSocket endpoint

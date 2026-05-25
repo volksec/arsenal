@@ -9,7 +9,11 @@
       "Bash(git commit -m ' *)",
       "Bash(findstr /i \"scripts\")",
       "Bash(npm --version)",
-      "Bash(python -c ' *)"
+      "Bash(python -c ' *)",
+      "Bash(node --input-type=module --eval ' *)",
+      "Bash(python -m pytest backend/tests/test_sysreptor.py -v)",
+      "Bash(pip install *)",
+      "Bash(npx vite *)"
     ]
   }
 }

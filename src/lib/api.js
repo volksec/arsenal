@@ -295,6 +295,59 @@ async function updateProgramsConfig(data) {
   return request('PUT', '/api/programs/config', data);
 }
 
+// SysReptor
+async function sysreptorStatus() {
+  return request('GET', '/api/sysreptor/status');
+}
+
+async function getSysreptorConfig() {
+  return request('GET', '/api/sysreptor/config');
+}
+
+async function updateSysreptorConfig(data) {
+  return request('PUT', '/api/sysreptor/config', data);
+}
+
+async function getSysreptorProjects() {
+  return request('GET', '/api/sysreptor/projects');
+}
+
+async function getSysreptorTemplates() {
+  return request('GET', '/api/sysreptor/templates');
+}
+
+async function sysreptorImportJson(data) {
+  return request('POST', '/api/sysreptor/import/json', data);
+}
+
+async function sysreptorImportPull(project_id) {
+  return request('POST', '/api/sysreptor/import/pull', { project_id });
+}
+
+async function sysreptorExportJson(data) {
+  return request('POST', '/api/sysreptor/export/json', data);
+}
+
+async function sysreptorExportZip(data) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const res = await fetch(`${base}/api/sysreptor/export/zip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+async function sysreptorExportPush(data) {
+  return request('POST', '/api/sysreptor/export/push', data);
+}
+
+async function sysreptorSync(data) {
+  return request('POST', '/api/sysreptor/sync', data);
+}
+
 export const api = {
   setToken,
   clearToken,
@@ -345,4 +398,15 @@ export const api = {
   getBugcrowdPrograms,
   getProgramsConfig,
   updateProgramsConfig,
+  sysreptorStatus,
+  getSysreptorConfig,
+  updateSysreptorConfig,
+  getSysreptorProjects,
+  getSysreptorTemplates,
+  sysreptorImportJson,
+  sysreptorImportPull,
+  sysreptorExportJson,
+  sysreptorExportZip,
+  sysreptorExportPush,
+  sysreptorSync,
 };

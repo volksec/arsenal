@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     BUGCROWD_EMAIL: str = ""
     BUGCROWD_API_TOKEN: str = ""
 
+    # SysReptor
+    SYSREPTOR_URL: str = ""
+    SYSREPTOR_API_TOKEN: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @field_validator("MAX_TOOL_WORKERS", mode="before")
