@@ -1,12 +1,51 @@
+# Node
 node_modules
 dist
 dist-ssr
 .vite
 *.local
-.DS_Store
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Env / secrets
 .env
 .env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python — compiled & runtime
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Backend runtime data (secrets, scan output, logs)
+recon_data/
+backend/recon_data/
+backend/.venv/
+backend/certs/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test coverage output
+coverage/
+lcov.info
+
+# Claude Code internal files
+memory/
+.claude/settings.local.json
