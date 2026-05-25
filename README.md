@@ -31,44 +31,97 @@ Workspace web profissional para **pentesters** e caçadores de **bug bounty**, c
 - **Testes**: Vitest + jsdom (frontend), pytest + pytest-asyncio (backend)
 - **Docker**: suporte via `Dockerfile` + `docker-compose.yml`
 
-## Como rodar
+## Como rodar localmente
 
-### Frontend (modo offline)
+### Pré-requisitos
+
+| Ferramenta | Versão mínima | Necessário para |
+|------------|--------------|-----------------|
+| [Node.js](https://nodejs.org) | 18+ | Frontend |
+| [Python](https://python.org) | 3.9+ | Backend (opcional) |
+| [Docker](https://docker.com) | — | Opção tudo-em-um |
+
+---
+
+### Opção 1 — Só o Frontend (modo offline)
+
+Todos os módulos locais funcionam sem backend. Basta Node.js instalado.
 
 ```bash
-# requer Node.js 18+
+# 1. Clone o repositório (se ainda não tiver)
+git clone https://github.com/volksec/pentest-arsenal.git
+cd pentest-arsenal
+
+# 2. Instale as dependências
 npm install
-npm run dev      # http://localhost:5173
+
+# 3. Inicie o servidor de desenvolvimento
+npm run dev
 ```
 
-### Backend (módulos avançados)
+Acesse **http://localhost:5173** — o navegador abre automaticamente.
 
+> Para gerar o build de produção e servir localmente:
+> ```bash
+> npm run build
+> npm run preview   # http://localhost:4173
+> ```
+
+---
+
+### Opção 2 — Frontend + Backend (modo completo)
+
+Habilita Auto Recon, System Monitor, Logs, Monitors, Users e Settings.
+
+**Terminal 1 — Frontend:**
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+**Terminal 2 — Backend:**
 ```bash
 # Windows
 backend\start.bat
 
-# Linux/macOS
+# Linux / macOS
 bash backend/start.sh
 ```
 
-O backend sobe em `http://localhost:5000`. Credenciais padrão: `admin / admin123` (troque imediatamente).
+O script cria automaticamente um `.venv`, instala as dependências Python e sobe o servidor em **http://localhost:5000**.
 
-### Docker
+Credenciais padrão: `admin / admin123` — **troque na primeira vez que logar**.
+
+> O frontend detecta o backend automaticamente. Quando conectado, os módulos **Backend** ficam disponíveis na sidebar (ponto verde).
+
+---
+
+### Opção 3 — Docker (tudo-em-um)
+
+Frontend + backend + tools numa só imagem. Requer [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 docker compose up -d
-# http://localhost:5000
 ```
+
+Acesse **http://localhost:5000**. Os dados ficam no volume `pentest_data`.
+
+```bash
+docker compose down          # para
+docker compose logs -f       # logs em tempo real
+```
+
+---
 
 ## Testes
 
 ```bash
-# Frontend
-npm test              # modo watch
-npm run test:run      # uma vez
-npm run test:coverage # cobertura
+# Frontend (Vitest)
+npm test              # modo watch (re-executa ao salvar)
+npm run test:run      # executa uma vez e sai
+npm run test:coverage # relatório de cobertura em coverage/
 
-# Backend
+# Backend (pytest)
 cd backend
 pip install pytest pytest-asyncio
 pytest tests/ -v
