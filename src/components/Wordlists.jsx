@@ -79,6 +79,159 @@ const BUILTIN = [
       '/.well-known/security.txt', '/.well-known/openid-configuration',
       '/oauth/token', '/oauth/authorize', '/auth/callback', '/auth/token'
     ]
+  },
+  {
+    id: 'builtin-graphql',
+    name: 'GraphQL — Endpoints & Queries',
+    description: 'Paths e queries de introspecção GraphQL',
+    builtin: true,
+    items: [
+      '/graphql', '/graphiql', '/gql', '/query', '/api/graphql', '/v1/graphql',
+      '/graph', '/playground', '/graphql/console', '/graphql-explorer',
+      '{"query":"{__schema{types{name}}}"}',
+      '{"query":"{__schema{queryType{fields{name}}}}"}',
+      '{"query":"{__type(name:\\"User\\"){fields{name type{name}}}}"}',
+      '{"query":"query{__schema{types{name fields{name args{name}}}}}"}',
+      'fragment UserFields on User { id email role }',
+      '{"query":"{users{id email password role}}"}',
+      '{"query":"{user(id:1){email token}}"}',
+      '[{"query":"{user(id:1){email}}"}, {"query":"{user(id:2){email}}"}]'
+    ]
+  },
+  {
+    id: 'builtin-mobile-intents',
+    name: 'Mobile — Android Intents & DeepLinks',
+    description: 'Intent actions e padrões de deeplink para fuzzing Android',
+    builtin: true,
+    items: [
+      'android.intent.action.VIEW', 'android.intent.action.SEND',
+      'android.intent.action.SENDTO', 'android.intent.action.CALL',
+      'android.intent.action.PICK', 'android.intent.action.MAIN',
+      'android.intent.action.WEB_SEARCH', 'android.intent.action.DELETE',
+      'android.intent.action.EDIT', 'android.intent.action.INSERT',
+      'content://com.android.contacts/contacts',
+      'content://com.android.calendar/events',
+      'content://media/external/images/media',
+      'target://auth?token=../../../../data/data/com.target/shared_prefs/creds.xml',
+      'target://redirect?url=javascript:alert(1)',
+      'target://open?file=../../../etc/passwd',
+      'intent://HOSTNAME#Intent;scheme=http;package=com.browser;end',
+      'intent:#Intent;action=android.intent.action.MAIN;end',
+      'market://details?id=com.target.app',
+      'file:///proc/self/cmdline', 'file:///data/local/tmp/payload'
+    ]
+  },
+  {
+    id: 'builtin-mobile-ios',
+    name: 'Mobile — iOS URL Schemes & Paths',
+    description: 'URL schemes iOS, paths sensíveis e parâmetros para fuzzing',
+    builtin: true,
+    items: [
+      'app-settings:', 'prefs:root=LOCATION_SERVICES',
+      'prefs:root=PRIVACY&path=LOCATION',
+      'facetime://', 'tel://', 'sms://', 'mailto://',
+      'target://auth?token=FUZZ', 'target://redirect?url=FUZZ',
+      'x-apple-find-my-device://', 'x-apple-coredata://',
+      '/var/mobile/Library/Preferences/com.target.app.plist',
+      '/var/mobile/Containers/Data/Application/UUID/Documents/',
+      '/private/var/mobile/Library/SMS/sms.db',
+      '/private/var/mobile/Library/AddressBook/AddressBook.sqlitedb',
+      'NSUserDomainMask', 'NSDocumentDirectory', 'NSCachesDirectory',
+      'NSApplicationSupportDirectory', 'NSTemporaryDirectory'
+    ]
+  },
+  {
+    id: 'builtin-cloud-resources',
+    name: 'Cloud — Recursos AWS/Azure/GCP',
+    description: 'Nomes de buckets, paths e serviços cloud para enumeração',
+    builtin: true,
+    items: [
+      'assets', 'backup', 'backups', 'data', 'dev', 'development', 'files',
+      'images', 'internal', 'logs', 'media', 'prod', 'production', 'public',
+      'static', 'staging', 'storage', 'test', 'uploads', 'www',
+      '169.254.169.254', 'metadata.google.internal',
+      '/latest/meta-data/', '/latest/meta-data/iam/security-credentials/',
+      '/latest/user-data', '/latest/api/token',
+      '/metadata/instance?api-version=2021-02-01',
+      '/computeMetadata/v1/?recursive=true',
+      '.s3.amazonaws.com', '.blob.core.windows.net',
+      '.storage.googleapis.com', '.digitaloceanspaces.com',
+      'arn:aws:iam::123456789012:role/', 'arn:aws:s3:::', 'arn:aws:lambda:::'
+    ]
+  },
+  {
+    id: 'builtin-kubernetes',
+    name: 'Kubernetes — Recursos & Namespaces',
+    description: 'Namespaces, resources types e paths de API do Kubernetes',
+    builtin: true,
+    items: [
+      'default', 'kube-system', 'kube-public', 'kube-node-lease',
+      'production', 'staging', 'development', 'monitoring', 'logging',
+      'ingress-nginx', 'cert-manager', 'istio-system', 'argocd',
+      '/api/v1/namespaces', '/api/v1/pods', '/api/v1/secrets',
+      '/api/v1/configmaps', '/api/v1/serviceaccounts',
+      '/apis/apps/v1/deployments', '/apis/rbac.authorization.k8s.io/v1/clusterrolebindings',
+      '/api/v1/nodes', '/api/v1/services', '/api/v1/endpoints',
+      '/apis/batch/v1/jobs', '/apis/networking.k8s.io/v1/ingresses',
+      'kubernetes.default.svc', 'kubernetes.default.svc.cluster.local',
+      '/var/run/secrets/kubernetes.io/serviceaccount/token',
+      '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt'
+    ]
+  },
+  {
+    id: 'builtin-network-ports',
+    name: 'Network — Portas & Serviços',
+    description: 'Portas TCP/UDP críticas para port scan e identificação de serviços',
+    builtin: true,
+    items: [
+      '21 (FTP)', '22 (SSH)', '23 (Telnet)', '25 (SMTP)', '53 (DNS)',
+      '80 (HTTP)', '88 (Kerberos)', '110 (POP3)', '111 (RPC)', '135 (MSRPC)',
+      '137-139 (NetBIOS)', '143 (IMAP)', '161 (SNMP)', '389 (LDAP)',
+      '443 (HTTPS)', '445 (SMB)', '465 (SMTPS)', '500 (IKE/IPSec)',
+      '514 (Syslog)', '587 (SMTP TLS)', '593 (RPC HTTP)', '636 (LDAPS)',
+      '873 (rsync)', '993 (IMAPS)', '995 (POP3S)', '1080 (SOCKS)',
+      '1433 (MSSQL)', '1521 (Oracle)', '2049 (NFS)', '2375 (Docker)',
+      '2376 (Docker TLS)', '3306 (MySQL)', '3389 (RDP)', '4444 (Metasploit)',
+      '5432 (PostgreSQL)', '5900 (VNC)', '5985 (WinRM HTTP)', '5986 (WinRM HTTPS)',
+      '6379 (Redis)', '8080 (HTTP Proxy)', '8443 (HTTPS Alt)', '8500 (Consul)',
+      '9200 (Elasticsearch)', '27017 (MongoDB)', '50070 (Hadoop)'
+    ]
+  },
+  {
+    id: 'builtin-iot-creds',
+    name: 'Hardware/IoT — Credenciais Default',
+    description: 'Credenciais padrão comuns em dispositivos IoT e embarcados',
+    builtin: true,
+    items: [
+      'admin:admin', 'admin:password', 'admin:1234', 'admin:12345',
+      'admin:(empty)', 'root:root', 'root:toor', 'root:(empty)',
+      'root:admin', 'root:1234', 'user:user', 'user:password',
+      'guest:guest', 'guest:(empty)', 'ubnt:ubnt', 'pi:raspberry',
+      'admin:ubnt', 'admin:airties', 'admin:motorola', 'admin:zte',
+      'admin:huawei', 'admin:cisco', 'cisco:cisco', 'enable:enable',
+      'admin:888888', 'admin:666666', 'admin:support', 'support:support',
+      'admin:Admin', 'admin:admin123', 'admin:admin1234',
+      'supervisor:supervisor', 'service:service', 'tech:tech',
+      'administrator:administrator', 'netgear:netgear'
+    ]
+  },
+  {
+    id: 'builtin-llm-endpoints',
+    name: 'LLM/AI — Endpoints & Modelos',
+    description: 'Paths de APIs de LLM, nomes de modelos e endpoints comuns',
+    builtin: true,
+    items: [
+      '/api/chat', '/api/completions', '/api/generate', '/api/ask',
+      '/api/ai', '/api/llm', '/api/gpt', '/api/claude', '/api/gemini',
+      '/v1/chat/completions', '/v1/completions', '/v1/embeddings',
+      '/v1/models', '/v1/fine-tunes', '/v1/files', '/v1/assistants',
+      '/v1/threads', '/v1/runs', '/api/v1/chat', '/api/v1/generate',
+      'gpt-4', 'gpt-4o', 'gpt-3.5-turbo', 'claude-3-opus', 'claude-3-sonnet',
+      'claude-3-haiku', 'gemini-1.5-pro', 'gemini-1.5-flash', 'llama-3',
+      'mistral-7b', 'mixtral-8x7b', 'phi-3', 'qwen-72b',
+      '/.env', '/config/llm.json', '/settings/ai', '/admin/models',
+      '/api/admin/prompt', '/api/system-prompt', '/api/context'
+    ]
   }
 ]
 

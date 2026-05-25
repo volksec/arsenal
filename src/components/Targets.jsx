@@ -15,7 +15,6 @@ const emptyForm = {
   status: 'Active',
   scopeIn: '',
   scopeOut: '',
-  rewards: '',
   notes: '',
   createdAt: '',
   updatedAt: ''
@@ -120,11 +119,7 @@ export default function Targets() {
                 }>{t.status}</span>
               </div>
 
-              {t.rewards && (
-                <div className="text-xs text-slate-400 mb-2"><span className="text-slate-500">Recompensa:</span> {t.rewards}</div>
-              )}
-
-              {t.scopeIn && (
+{t.scopeIn && (
                 <div className="text-xs mb-1">
                   <span className="text-green-400 font-medium">In-scope:</span>{' '}
                   <span className="text-slate-300">{truncate(t.scopeIn, 120)}</span>
@@ -172,11 +167,7 @@ export default function Targets() {
                 {STATUSES.map((s) => <option key={s}>{s}</option>)}
               </select>
             </div>
-            <div>
-              <label className="label">Faixa de recompensa</label>
-              <input className="input" value={editing.rewards} onChange={(e) => setEditing({ ...editing, rewards: e.target.value })} placeholder="$100 - $10,000" />
-            </div>
-            <div className="md:col-span-2">
+<div className="md:col-span-2">
               <label className="label">In-scope</label>
               <textarea className="input min-h-[80px] font-mono text-xs" value={editing.scopeIn} onChange={(e) => setEditing({ ...editing, scopeIn: e.target.value })} placeholder="*.acme.com, api.acme.com, mobile apps..." />
             </div>

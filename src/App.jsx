@@ -183,7 +183,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-semibold text-slate-100 tracking-tight">PentestArsenal</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.2 · bug bounty kit</div>
+              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.2 · by VolkSec for Hackers</div>
             </div>
           </div>
         </div>
