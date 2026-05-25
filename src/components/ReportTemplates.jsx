@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { FileText, Download, Eye, Code, Printer, FileDown } from 'lucide-react'
+import { FileText, Download, Eye, Code, Edit2, RotateCcw, Printer, FileDown } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import PageHeader from './PageHeader.jsx'
@@ -69,11 +69,21 @@ export default function ReportTemplates() {
   const [previewMode, setPreviewMode] = useState('rendered')
   const [pdfServerAvailable, setPdfServerAvailable] = useState(false)
   const [pdfServerLoading, setPdfServerLoading] = useState(false)
+  const [manualContent, setManualContent] = useState('')
+  const [isManualOverride, setIsManualOverride] = useState(false)
 
   const tpl = REPORT_TEMPLATES.find((t) => t.id === activeId) || REPORT_TEMPLATES[0]
   const vars = useMemo(() => extractVars(tpl.template), [tpl])
   const values = valuesByTpl[tpl.id] || {}
   const rendered = renderTemplate(tpl.template, values)
+  const effectiveContent = isManualOverride ? manualContent : rendered
+
+  // Reset override when switching templates
+  useEffect(() => {
+    setIsManualOverride(false)
+    setManualContent('')
+    setPreviewMode('rendered')
+  }, [tpl.id])
 
   // Check server-side PDF availability on mount
   useEffect(() => {
@@ -97,13 +107,24 @@ export default function ReportTemplates() {
     setValuesByTpl({ ...valuesByTpl, [tpl.id]: {} })
   }
 
+  function switchToEdit() {
+    if (!isManualOverride) setManualContent(rendered)
+    setPreviewMode('edit')
+  }
+
+  function resetToTemplate() {
+    setIsManualOverride(false)
+    setManualContent('')
+    setPreviewMode('rendered')
+  }
+
   function downloadMd() {
     const safeTitle = tpl.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    downloadFile(`report-${safeTitle}.md`, rendered, 'text/markdown')
+    downloadFile(`report-${safeTitle}.md`, effectiveContent, 'text/markdown')
   }
 
   function exportPdf() {
-    printReport(tpl.title, rendered)
+    printReport(tpl.title, effectiveContent)
   }
 
   async function exportPdfServer() {
@@ -118,7 +139,7 @@ export default function ReportTemplates() {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ title: tpl.title, markdown: rendered }),
+        body: JSON.stringify({ title: tpl.title, markdown: effectiveContent }),
       })
       if (!res.ok) {
         let detail = `HTTP ${res.status}`
@@ -221,9 +242,25 @@ export default function ReportTemplates() {
 
           <div className="card p-4">
             <div className="flex items-center justify-between mb-3">
-              <div className="text-sm font-semibold text-slate-100">Preview</div>
               <div className="flex items-center gap-2">
-                <CopyButton value={rendered} />
+                <div className="text-sm font-semibold text-slate-100">Preview</div>
+                {isManualOverride && (
+                  <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-medium">
+                    <Edit2 size={9} /> editado manualmente
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {isManualOverride && (
+                  <button
+                    onClick={resetToTemplate}
+                    className="flex items-center gap-1 px-2 py-1 text-[10px] text-slate-400 hover:text-red-400 transition-colors"
+                    title="Descartar edição manual e voltar ao template"
+                  >
+                    <RotateCcw size={10} /> Resetar template
+                  </button>
+                )}
+                <CopyButton value={effectiveContent} />
                 <div className="flex rounded-md overflow-hidden border border-cyber-border">
                   <button
                     onClick={() => setPreviewMode('rendered')}
@@ -245,18 +282,46 @@ export default function ReportTemplates() {
                   >
                     <Code size={12} /> Markdown
                   </button>
+                  <button
+                    onClick={switchToEdit}
+                    className={`flex items-center gap-1 px-3 py-1 text-xs transition-colors border-l border-cyber-border ${
+                      previewMode === 'edit'
+                        ? 'bg-amber-500/20 text-amber-400'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Edit2 size={12} /> Editar
+                  </button>
                 </div>
               </div>
             </div>
 
-            {previewMode === 'rendered' ? (
+            {previewMode === 'rendered' && (
               <div className="min-h-[120px]">
                 <ReactMarkdown components={MD_COMPONENTS} remarkPlugins={[remarkGfm]}>
-                  {rendered}
+                  {effectiveContent}
                 </ReactMarkdown>
               </div>
-            ) : (
-              <pre className="code-block whitespace-pre-wrap text-xs leading-relaxed">{rendered}</pre>
+            )}
+            {previewMode === 'raw' && (
+              <pre className="code-block whitespace-pre-wrap text-xs leading-relaxed">{effectiveContent}</pre>
+            )}
+            {previewMode === 'edit' && (
+              <div className="space-y-2">
+                <div className="text-[10px] text-amber-400/70">
+                  Edite o Markdown diretamente. As alterações sobrescrevem o template e serão usadas nos exports.
+                </div>
+                <textarea
+                  className="input w-full font-mono text-xs leading-relaxed"
+                  style={{ minHeight: '480px', resize: 'vertical' }}
+                  value={isManualOverride ? manualContent : rendered}
+                  onChange={(e) => {
+                    setManualContent(e.target.value)
+                    setIsManualOverride(true)
+                  }}
+                  spellCheck={false}
+                />
+              </div>
             )}
           </div>
         </section>

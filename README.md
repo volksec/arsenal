@@ -12,12 +12,18 @@ Workspace web profissional para **pentesters** e caçadores de **bug bounty**, c
 - **Wordlists** — 5 wordlists builtin (diretórios, parâmetros, extensões, subdomínios, paths de API REST) + CRUD para wordlists customizadas, download `.txt`.
 - **Tools** — calculadora **CVSS 3.1**, **encoder/decoder** multi-formato, **JWT decoder**, **hash generator**, **security headers analyzer**, **UUID/token generator**, **gerador CPF/CNPJ em massa** com validador.
 - **Recon** — comandos parametrizáveis (subfinder, amass, httpx, nuclei, sqlmap, etc.) + grupos de **Google Dorks**, **Shodan Dorks** e **GitHub Dorks**.
-- **Reports** — templates Markdown (HackerOne, Bugcrowd, Pentest Executive, Burp Suite/OAST, Caido, Intigriti, Custom) com preview renderizado, variáveis editáveis e export PDF nativo.
+- **Reports** — templates Markdown (HackerOne, Bugcrowd, Pentest Executive, Burp Suite/OAST, Caido, Intigriti, Custom) com preview renderizado, edição manual do Markdown, variáveis editáveis e export PDF (nativo + servidor).
 - **Personas** — gerador de identidades fictícias (BR + 13 países) para ambientes de teste autorizados; campos completos (CPF, RG válidos para BR; IDs locais para outros países), export JSON.
 
 ## Módulos Backend (Python FastAPI)
 
 - **Auto Recon** — pipeline de 7 etapas (subfinder → dnsx → httpx → gowitness → ffuf → nuclei → nikto) com filas, pause/resume/cancel e live log via WebSocket.
+- **AI Assistant** — chat com Claude (claude-haiku-4-5), sugestão de payloads, análise de findings, janela de 20 mensagens com contexto injetável.
+- **OCR** — extração de texto de screenshots via pytesseract; resultado inserível diretamente nas notas de findings.
+- **PDF Server** — geração de PDF server-side via WeasyPrint com tema profissional.
+- **Integrações** — export de findings para Notion (database), Jira (issues) e Slack (webhook).
+- **Bug Programs** — proxy para APIs HackerOne e Bugcrowd; lista programas ativos com escopo.
+- **SysReptor** — integração bidirecional completa: import JSON/ZIP/pull remoto, export JSON/ZIP/push, sync com detecção de conflitos, templates.
 - **System** — monitoramento de CPU, memória, disco, rede; checagem e auto-install de tools.
 - **Logs** — visualizador de logs com filtros de nível, source e texto.
 - **Monitors** — monitores de URLs/arquivos para detecção automática de novos targets.
@@ -163,6 +169,12 @@ pentest-arsenal/
 │   ├── jobs.py               # Fila de jobs assíncrona
 │   ├── pipeline.py           # Pipeline de recon (7 etapas)
 │   ├── persona.py            # Gerador de personas (mirror Python)
+│   ├── ai_assistant.py       # Claude API chat endpoint
+│   ├── ocr_service.py        # OCR via pytesseract
+│   ├── pdf_export.py         # PDF server-side via WeasyPrint
+│   ├── integrations.py       # Notion / Jira / Slack export
+│   ├── bug_programs.py       # Proxy HackerOne / Bugcrowd
+│   ├── sysreptor.py          # Integração bidirecional SysReptor
 │   ├── monitor.py            # Monitores de URL/arquivo
 │   ├── system_monitor.py     # Métricas psutil
 │   ├── cleanup.py            # Limpeza automática agendada
@@ -171,11 +183,13 @@ pentest-arsenal/
 │   ├── requirements.txt
 │   ├── start.sh / start.bat
 │   └── tests/
-│       └── test_persona.py
+│       ├── test_persona.py
+│       └── test_sysreptor.py
 ├── src/
 │   ├── lib/
 │   │   ├── api.js            # Cliente HTTP para o backend
 │   │   ├── nistApi.js        # Fetch NIST NVD com cache
+│   │   ├── epssApi.js        # EPSS + CISA KEV
 │   │   ├── personaGen.js     # Gerador de personas (JS)
 │   │   ├── printReport.js    # Export PDF via print window
 │   │   ├── sync.js           # Sync Supabase
@@ -191,13 +205,30 @@ pentest-arsenal/
 
 ## Roadmap
 
-- [ ] Integração com HackerOne / Bugcrowd APIs via proxy backend
-- [ ] OCR de screenshots para extração automática de evidências
-- [ ] Export para Notion / Jira / Slack
-- [ ] EPSS score + CISA KEV overlay nos CVEs
-- [ ] ExploitDB lookup por CVE
-- [ ] Relatórios em PDF server-side (WeasyPrint)
-- [ ] Assistente IA para sugestão de payloads e análise de findings
+### ✅ v1.5 — Concluído
+
+- [x] Integração com HackerOne / Bugcrowd APIs via proxy backend
+- [x] OCR de screenshots para extração automática de evidências
+- [x] Export para Notion / Jira / Slack
+- [x] EPSS score + CISA KEV overlay nos CVEs
+- [x] ExploitDB lookup por CVE
+- [x] Relatórios em PDF server-side (WeasyPrint)
+- [x] Assistente IA para sugestão de payloads e análise de findings
+- [x] Integração bidirecional com SysReptor (import / export / sync / templates)
+- [x] Edição manual de Markdown nos Report Templates
+
+### 🔜 v1.6 — Próximas funcionalidades
+
+- [ ] **CVSS 4.0** — calculadora paralela à 3.1 existente, com comparativo de score
+- [ ] **Import Burp Suite XML / OWASP ZAP** — ingestão automática de findings a partir de exports das ferramentas
+- [ ] **Notificações Telegram / Discord** — alerta automático ao concluir jobs de recon ou detectar findings críticos
+- [ ] **Mapa de superfície de ataque** — visualização em grafo (alvos → subdomínios → findings) com D3.js
+- [ ] **Editor visual de templates** — UI para criar e editar templates de relatório sem editar Markdown cru
+- [ ] **2FA (TOTP)** — autenticação de dois fatores para login no backend (RFC 6238)
+- [ ] **Audit log imutável** — histórico de todas as alterações de findings com diff side-by-side
+- [ ] **Interactsh / Burp Collaborator** — geração de payloads com callback e detecção de interações blind (SSRF, XXE, etc.)
+- [ ] **Geração automática de relatório** — converte os findings do tracker em relatório preenchido via IA + template selecionado
+- [ ] **Múltiplos projetos** — isolamento completo de dados por projeto (findings, targets, checklists, recon)
 
 ## Aviso Ético
 
