@@ -1,0 +1,244 @@
+const TOKEN_KEY = 'pa::auth::token';
+
+function getBaseUrl() {
+  if (typeof window !== 'undefined' && window.location.port === '5173') {
+    return 'http://localhost:5000';
+  }
+  return '';
+}
+
+function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+function setToken(token) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request(method, path, body = undefined, opts = {}) {
+  const base = getBaseUrl();
+  const url = `${base}${path}`;
+  const token = getToken();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(opts.headers || {}),
+  };
+
+  const config = {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...opts,
+  };
+
+  // Remove our custom headers key from fetch config
+  delete config.headers;
+  config.headers = headers;
+
+  const res = await fetch(url, config);
+
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const errData = await res.json();
+      errMsg = errData.detail || errData.message || errMsg;
+    } catch (_) {
+      // ignore parse error
+    }
+    throw new Error(errMsg);
+  }
+
+  // Handle no-content responses
+  if (res.status === 204) return null;
+
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    return res.json();
+  }
+
+  return res;
+}
+
+// Auth
+async function login(username, password) {
+  const data = await request('POST', '/api/auth/login', { username, password });
+  if (data.access_token) {
+    setToken(data.access_token);
+  }
+  return data;
+}
+
+async function me() {
+  return request('GET', '/api/auth/me');
+}
+
+// Jobs
+async function getJobs() {
+  return request('GET', '/api/jobs');
+}
+
+async function getCompletedJobs() {
+  return request('GET', '/api/jobs/completed');
+}
+
+async function createJob(target, steps, options = {}) {
+  return request('POST', '/api/jobs', { target, steps, options });
+}
+
+async function getJob(id) {
+  return request('GET', `/api/jobs/${id}`);
+}
+
+async function pauseJob(id) {
+  return request('POST', `/api/jobs/${id}/pause`);
+}
+
+async function resumeJob(id) {
+  return request('POST', `/api/jobs/${id}/resume`);
+}
+
+async function cancelJob(id) {
+  return request('DELETE', `/api/jobs/${id}`);
+}
+
+// Reports
+async function getSubdomains(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/subdomains`);
+}
+
+async function getHttpx(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/httpx`);
+}
+
+async function getNuclei(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/nuclei`);
+}
+
+async function getScreenshots(target, page = 1, pageSize = 20) {
+  return request(
+    'GET',
+    `/api/reports/${encodeURIComponent(target)}/screenshots?page=${page}&page_size=${pageSize}`
+  );
+}
+
+function screenshotUrl(target, filename) {
+  const base = getBaseUrl();
+  const token = getToken();
+  return `${base}/api/reports/${encodeURIComponent(target)}/screenshots/${encodeURIComponent(filename)}${token ? `?token=${token}` : ''}`;
+}
+
+async function exportReport(target) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const url = `${base}/api/reports/${encodeURIComponent(target)}/export`;
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`);
+  return res;
+}
+
+// System
+async function getSystemStats() {
+  return request('GET', '/api/system/stats');
+}
+
+async function getTools() {
+  return request('GET', '/api/system/tools');
+}
+
+async function installTool(name) {
+  return request('POST', `/api/system/tools/${encodeURIComponent(name)}/install`);
+}
+
+// Logs
+async function getLogs(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.source) qs.set('source', params.source);
+  if (params.level) qs.set('level', params.level);
+  if (params.search) qs.set('search', params.search);
+  if (params.limit != null) qs.set('limit', params.limit);
+  if (params.offset != null) qs.set('offset', params.offset);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  return request('GET', `/api/logs${query}`);
+}
+
+// Monitors
+async function getMonitors() {
+  return request('GET', '/api/monitors');
+}
+
+async function addMonitor(data) {
+  return request('POST', '/api/monitors', data);
+}
+
+async function deleteMonitor(id) {
+  return request('DELETE', `/api/monitors/${id}`);
+}
+
+// Users
+async function getUsers() {
+  return request('GET', '/api/users');
+}
+
+async function createUser(data) {
+  return request('POST', '/api/users', data);
+}
+
+async function updateUser(id, data) {
+  return request('PUT', `/api/users/${id}`, data);
+}
+
+async function deleteUser(id) {
+  return request('DELETE', `/api/users/${id}`);
+}
+
+// Settings
+async function getSettings() {
+  return request('GET', '/api/settings');
+}
+
+async function updateSettings(data) {
+  return request('PUT', '/api/settings', data);
+}
+
+export const api = {
+  setToken,
+  clearToken,
+  getToken,
+  request,
+  login,
+  me,
+  getJobs,
+  getCompletedJobs,
+  createJob,
+  getJob,
+  pauseJob,
+  resumeJob,
+  cancelJob,
+  getSubdomains,
+  getHttpx,
+  getNuclei,
+  getScreenshots,
+  screenshotUrl,
+  exportReport,
+  getSystemStats,
+  getTools,
+  installTool,
+  getLogs,
+  getMonitors,
+  addMonitor,
+  deleteMonitor,
+  getUsers,
+  createUser,
+  updateUser,
+  deleteUser,
+  getSettings,
+  updateSettings,
+};

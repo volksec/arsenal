@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+.claude
+memory
+*.md
+.env
+.env.*
+backend/recon_data
+backend/certs
+backend/__pycache__
+backend/.pytest_cache
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.DS_Store
+Thumbs.db

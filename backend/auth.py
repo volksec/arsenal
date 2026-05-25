@@ -1,0 +1,354 @@
+"""
+Authentication and user management for PentestArsenal Backend.
+Users are persisted to {DATA_DIR}/users.json.
+JWT tokens via python-jose, passwords via passlib bcrypt.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import aiofiles
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+from pydantic import BaseModel
+
+from config import settings
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Crypto helpers
+# ---------------------------------------------------------------------------
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+def _users_path() -> str:
+    return os.path.join(settings.DATA_DIR, "users.json")
+
+
+# ---------------------------------------------------------------------------
+# Pydantic schemas
+# ---------------------------------------------------------------------------
+
+
+class UserInDB(BaseModel):
+    id: str
+    username: str
+    hashed_password: str
+    role: str = "user"
+    created_at: str
+    active: bool = True
+
+
+class UserPublic(BaseModel):
+    id: str
+    username: str
+    role: str
+    created_at: str
+    active: bool
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class CreateUserRequest(BaseModel):
+    username: str
+    password: str
+    role: str = "user"
+
+
+class UpdateUserRequest(BaseModel):
+    username: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[str] = None
+    active: Optional[bool] = None
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: UserPublic
+
+
+# ---------------------------------------------------------------------------
+# File I/O
+# ---------------------------------------------------------------------------
+
+
+def load_users() -> list[dict]:
+    path = _users_path()
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.error("Failed to load users.json: %s", exc)
+        return []
+
+
+def save_users(users: list[dict]) -> None:
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+    path = _users_path()
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(users, f, indent=2)
+    except OSError as exc:
+        logger.error("Failed to save users.json: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# User CRUD
+# ---------------------------------------------------------------------------
+
+
+def get_user(username: str) -> Optional[UserInDB]:
+    users = load_users()
+    for u in users:
+        if u.get("username") == username:
+            return UserInDB(**u)
+    return None
+
+
+def get_user_by_id(user_id: str) -> Optional[UserInDB]:
+    users = load_users()
+    for u in users:
+        if u.get("id") == user_id:
+            return UserInDB(**u)
+    return None
+
+
+def create_user(username: str, password: str, role: str = "user") -> UserInDB:
+    if get_user(username):
+        raise ValueError(f"User '{username}' already exists")
+    if role not in ("admin", "user"):
+        raise ValueError("Role must be 'admin' or 'user'")
+
+    users = load_users()
+    new_user: dict = {
+        "id": str(uuid.uuid4()),
+        "username": username,
+        "hashed_password": pwd_context.hash(password),
+        "role": role,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "active": True,
+    }
+    users.append(new_user)
+    save_users(users)
+    return UserInDB(**new_user)
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    return pwd_context.verify(plain, hashed)
+
+
+def ensure_default_admin() -> None:
+    """Create default admin user if no users exist. Called on startup."""
+    if not load_users():
+        create_user("admin", "admin123", role="admin")
+        logger.warning(
+            "========================================================\n"
+            "  WARNING: Default admin user created (admin / admin123)\n"
+            "  CHANGE THE PASSWORD IMMEDIATELY!\n"
+            "========================================================"
+        )
+
+
+# ---------------------------------------------------------------------------
+# JWT
+# ---------------------------------------------------------------------------
+
+
+def create_access_token(
+    data: dict, expires_delta: Optional[timedelta] = None
+) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (
+        expires_delta or timedelta(minutes=settings.TOKEN_EXPIRE_MINUTES)
+    )
+    to_encode["exp"] = expire
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+        )
+        return payload
+    except JWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+
+# ---------------------------------------------------------------------------
+# FastAPI dependencies
+# ---------------------------------------------------------------------------
+
+
+async def get_current_user(token: str = Depends(oauth2_scheme)) -> UserInDB:
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    payload = decode_token(token)
+    username: Optional[str] = payload.get("sub")
+    if username is None:
+        raise credentials_exception
+
+    user = get_user(username)
+    if user is None or not user.active:
+        raise credentials_exception
+    return user
+
+
+async def require_admin(user: UserInDB = Depends(get_current_user)) -> UserInDB:
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Routers
+# ---------------------------------------------------------------------------
+
+auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
+users_router = APIRouter(prefix="/api/users", tags=["users"])
+
+
+@auth_router.post("/login", response_model=TokenResponse)
+async def login(req: LoginRequest):
+    user = get_user(req.username)
+    if not user or not user.active or not verify_password(req.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = create_access_token({"sub": user.username})
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=UserPublic(
+            id=user.id,
+            username=user.username,
+            role=user.role,
+            created_at=user.created_at,
+            active=user.active,
+        ),
+    )
+
+
+@auth_router.get("/me", response_model=UserPublic)
+async def me(current_user: UserInDB = Depends(get_current_user)):
+    return UserPublic(
+        id=current_user.id,
+        username=current_user.username,
+        role=current_user.role,
+        created_at=current_user.created_at,
+        active=current_user.active,
+    )
+
+
+# --- Users management (admin only) ---
+
+
+@users_router.get("/", response_model=list[UserPublic])
+async def list_users(_: UserInDB = Depends(require_admin)):
+    users = load_users()
+    return [
+        UserPublic(
+            id=u["id"],
+            username=u["username"],
+            role=u["role"],
+            created_at=u["created_at"],
+            active=u["active"],
+        )
+        for u in users
+    ]
+
+
+@users_router.post("/", response_model=UserPublic, status_code=201)
+async def create_user_endpoint(
+    req: CreateUserRequest, _: UserInDB = Depends(require_admin)
+):
+    try:
+        user = create_user(req.username, req.password, req.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return UserPublic(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        created_at=user.created_at,
+        active=user.active,
+    )
+
+
+@users_router.put("/{user_id}", response_model=UserPublic)
+async def update_user_endpoint(
+    user_id: str,
+    req: UpdateUserRequest,
+    current_user: UserInDB = Depends(require_admin),
+):
+    users = load_users()
+    target = next((u for u in users if u["id"] == user_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if req.username is not None:
+        # Check uniqueness
+        if any(
+            u["username"] == req.username and u["id"] != user_id for u in users
+        ):
+            raise HTTPException(status_code=400, detail="Username already taken")
+        target["username"] = req.username
+    if req.password is not None:
+        target["hashed_password"] = pwd_context.hash(req.password)
+    if req.role is not None:
+        if req.role not in ("admin", "user"):
+            raise HTTPException(status_code=400, detail="Role must be 'admin' or 'user'")
+        target["role"] = req.role
+    if req.active is not None:
+        target["active"] = req.active
+
+    save_users(users)
+    return UserPublic(
+        id=target["id"],
+        username=target["username"],
+        role=target["role"],
+        created_at=target["created_at"],
+        active=target["active"],
+    )
+
+
+@users_router.delete("/{user_id}", status_code=204)
+async def delete_user_endpoint(
+    user_id: str,
+    current_user: UserInDB = Depends(require_admin),
+):
+    if current_user.id == user_id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    users = load_users()
+    new_users = [u for u in users if u["id"] != user_id]
+    if len(new_users) == len(users):
+        raise HTTPException(status_code=404, detail="User not found")
+    save_users(new_users)

@@ -1,0 +1,667 @@
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  ArrowLeft, Download, RefreshCw, AlertTriangle, Loader2,
+  Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
+  Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
+  Filter, SortAsc, SortDesc, Search, ExternalLink,
+} from 'lucide-react';
+import { api } from '../lib/api.js';
+
+const TABS = [
+  { id: 'overview',     label: 'Overview',        icon: LayoutDashboard },
+  { id: 'subdomains',   label: 'Subdomains',       icon: Globe },
+  { id: 'livehosts',    label: 'Live Hosts',       icon: Server },
+  { id: 'vulns',        label: 'Vulnerabilities',  icon: Shield },
+  { id: 'screenshots',  label: 'Screenshots',      icon: Camera },
+  { id: 'commands',     label: 'Commands',         icon: Terminal },
+];
+
+const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+function SeverityBadge({ severity }) {
+  const cls = {
+    critical: 'severity-critical',
+    high:     'severity-high',
+    medium:   'severity-medium',
+    low:      'severity-low',
+    info:     'severity-info',
+  }[severity?.toLowerCase()] || 'severity-info';
+  return <span className={`badge ${cls} capitalize`}>{severity}</span>;
+}
+
+function CopyButton({ text, label = '' }) {
+  const [copied, setCopied] = useState(false);
+  function copy() {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  }
+  return (
+    <button className="btn-ghost text-xs py-1 px-2 flex items-center gap-1" onClick={copy}>
+      {copied ? <CheckCircle className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3" />}
+      {label || (copied ? 'Copied' : 'Copy')}
+    </button>
+  );
+}
+
+function Pagination({ page, pages, onPage }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="flex items-center gap-1">
+      <button className="btn-ghost p-1" onClick={() => onPage(1)} disabled={page === 1}>
+        <ChevronsLeft className="w-4 h-4" />
+      </button>
+      <button className="btn-ghost p-1" onClick={() => onPage(page - 1)} disabled={page === 1}>
+        <ChevronLeft className="w-4 h-4" />
+      </button>
+      <span className="text-xs text-slate-400 px-2">
+        Page {page} / {pages}
+      </span>
+      <button className="btn-ghost p-1" onClick={() => onPage(page + 1)} disabled={page === pages}>
+        <ChevronRight className="w-4 h-4" />
+      </button>
+      <button className="btn-ghost p-1" onClick={() => onPage(pages)} disabled={page === pages}>
+        <ChevronsRight className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+// ── Overview Tab ─────────────────────────────────────────────────────────────
+function OverviewTab({ target, job, nucleiData, subData, httpxData, onExport, exporting }) {
+  const counts = nucleiData?.counts || {};
+  return (
+    <div className="space-y-5">
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="card border border-cyber-border p-4 text-center">
+          <p className="text-2xl font-bold text-cyber-accent">{subData?.count ?? '—'}</p>
+          <p className="text-xs text-slate-500 mt-1">Subdomains</p>
+        </div>
+        <div className="card border border-cyber-border p-4 text-center">
+          <p className="text-2xl font-bold text-cyber-accent">{httpxData?.count ?? '—'}</p>
+          <p className="text-xs text-slate-500 mt-1">Live Hosts</p>
+        </div>
+        <div className="card border border-cyber-border p-4 text-center">
+          <p className="text-2xl font-bold text-red-400">{(counts.critical ?? 0) + (counts.high ?? 0)}</p>
+          <p className="text-xs text-slate-500 mt-1">Critical / High</p>
+        </div>
+        <div className="card border border-cyber-border p-4 text-center">
+          <p className="text-2xl font-bold text-yellow-400">{(counts.medium ?? 0) + (counts.low ?? 0)}</p>
+          <p className="text-xs text-slate-500 mt-1">Medium / Low</p>
+        </div>
+      </div>
+
+      {/* Severity breakdown */}
+      {nucleiData && (
+        <div className="card border border-cyber-border p-4">
+          <h3 className="text-sm font-semibold text-slate-300 mb-3">Vulnerability Severity Breakdown</h3>
+          <div className="flex flex-wrap gap-3">
+            {['critical', 'high', 'medium', 'low', 'info'].map((sev) => (
+              <div key={sev} className="flex items-center gap-2">
+                <SeverityBadge severity={sev} />
+                <span className="text-sm font-mono text-slate-300">{counts[sev] ?? 0}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Job info */}
+      {job && (
+        <div className="card border border-cyber-border p-4">
+          <h3 className="text-sm font-semibold text-slate-300 mb-3">Job Status</h3>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-500">Status</span>
+              <span className="text-slate-300 capitalize">{job.status}</span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-500">Progress</span>
+              <span className="text-slate-300">{Math.round(job.progress || 0)}%</span>
+            </div>
+            {job.current_step && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-slate-500">Current Step</span>
+                <span className="text-slate-300">{job.current_step}</span>
+              </div>
+            )}
+            {job.created_at && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-slate-500">Started</span>
+                <span className="text-slate-300">{new Date(job.created_at).toLocaleString()}</span>
+              </div>
+            )}
+          </div>
+          <div className="mt-3 h-2 bg-slate-700 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-cyber-accent transition-all duration-500 rounded-full"
+              style={{ width: `${job.progress || 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="flex justify-end">
+        <button
+          className="btn-primary flex items-center gap-2"
+          onClick={onExport}
+          disabled={exporting}
+        >
+          {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          Export JSON
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Subdomains Tab ────────────────────────────────────────────────────────────
+function SubdomainsTab({ target }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    api.getSubdomains(target)
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  const filtered = useMemo(() => {
+    if (!data?.lines) return [];
+    if (!search.trim()) return data.lines;
+    const q = search.toLowerCase();
+    return data.lines.filter((l) => l.toLowerCase().includes(q));
+  }, [data, search]);
+
+  function downloadTxt() {
+    const blob = new Blob([filtered.join('\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${target}-subdomains.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+  if (!data?.lines?.length) return <EmptyState message="No subdomains found." />;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input
+            className="input pl-9 w-full"
+            placeholder="Filter subdomains..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <CopyButton text={filtered.join('\n')} label="Copy All" />
+        <button className="btn-secondary flex items-center gap-1 text-sm" onClick={downloadTxt}>
+          <Download className="w-3.5 h-3.5" />
+          .txt
+        </button>
+      </div>
+      <p className="text-xs text-slate-500">{filtered.length} subdomains</p>
+      <div className="code-block max-h-[60vh] overflow-y-auto text-xs space-y-0.5">
+        {filtered.map((line, i) => (
+          <div key={i} className="py-0.5 hover:text-cyber-accent transition-colors font-mono">
+            {line}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Live Hosts Tab ────────────────────────────────────────────────────────────
+function LiveHostsTab({ target }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    api.getHttpx(target)
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  // HTTPX lines may be raw strings or objects — handle both
+  const rows = useMemo(() => {
+    if (!data?.lines) return [];
+    return data.lines
+      .filter((l) => l)
+      .map((line) => {
+        if (typeof line === 'object') return line;
+        // Try to parse JSON line
+        try { return JSON.parse(line); } catch (_) {}
+        // Raw string
+        return { url: line };
+      })
+      .filter((r) => {
+        if (!search.trim()) return true;
+        const q = search.toLowerCase();
+        return JSON.stringify(r).toLowerCase().includes(q);
+      });
+  }, [data, search]);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+  if (!data?.lines?.length) return <EmptyState message="No live hosts found." />;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input
+            className="input pl-9 w-full"
+            placeholder="Filter hosts..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <span className="text-xs text-slate-500 whitespace-nowrap">{rows.length} hosts</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-cyber-border text-left text-xs text-slate-500">
+              <th className="pb-2 pr-4 font-medium">URL</th>
+              <th className="pb-2 pr-4 font-medium">Status</th>
+              <th className="pb-2 pr-4 font-medium">Title</th>
+              <th className="pb-2 font-medium">Tech</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cyber-border/40">
+            {rows.map((row, i) => (
+              <tr key={i} className="hover:bg-cyber-card/50 transition-colors">
+                <td className="py-2 pr-4 font-mono text-xs text-cyber-accent max-w-xs truncate">
+                  <a href={row.url} target="_blank" rel="noreferrer" className="hover:underline flex items-center gap-1">
+                    {row.url}
+                    <ExternalLink className="w-3 h-3 opacity-50" />
+                  </a>
+                </td>
+                <td className="py-2 pr-4">
+                  {row.status_code != null ? (
+                    <span className={`font-mono text-xs px-1.5 py-0.5 rounded ${
+                      row.status_code < 300 ? 'bg-green-500/20 text-green-400' :
+                      row.status_code < 400 ? 'bg-yellow-500/20 text-yellow-400' :
+                      'bg-red-500/20 text-red-400'
+                    }`}>
+                      {row.status_code}
+                    </span>
+                  ) : <span className="text-slate-600">—</span>}
+                </td>
+                <td className="py-2 pr-4 text-slate-300 text-xs max-w-xs truncate">
+                  {row.title || row.webserver || '—'}
+                </td>
+                <td className="py-2 text-xs text-slate-500">
+                  {row.tech
+                    ? (Array.isArray(row.tech) ? row.tech : [row.tech]).map((t, ti) => (
+                        <span key={ti} className="chip mr-1">{t}</span>
+                      ))
+                    : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Vulnerabilities Tab ───────────────────────────────────────────────────────
+function VulnsTab({ target }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [sevFilter, setSevFilter] = useState('all');
+  const [sortField, setSortField] = useState('severity');
+  const [sortDir, setSortDir] = useState('asc');
+
+  useEffect(() => {
+    setLoading(true);
+    api.getNuclei(target)
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  function toggleSort(field) {
+    if (sortField === field) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortField(field); setSortDir('asc'); }
+  }
+
+  const findings = useMemo(() => {
+    if (!data?.findings) return [];
+    let list = [...data.findings];
+    if (sevFilter !== 'all') list = list.filter((f) => f.severity?.toLowerCase() === sevFilter);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter((f) =>
+        (f.title || '').toLowerCase().includes(q) ||
+        (f.url  || '').toLowerCase().includes(q) ||
+        (f.template || '').toLowerCase().includes(q)
+      );
+    }
+    list.sort((a, b) => {
+      let va, vb;
+      if (sortField === 'severity') {
+        va = SEVERITY_ORDER[a.severity?.toLowerCase()] ?? 99;
+        vb = SEVERITY_ORDER[b.severity?.toLowerCase()] ?? 99;
+      } else {
+        va = (a[sortField] || '').toString().toLowerCase();
+        vb = (b[sortField] || '').toString().toLowerCase();
+      }
+      if (va < vb) return sortDir === 'asc' ? -1 : 1;
+      if (va > vb) return sortDir === 'asc' ?  1 : -1;
+      return 0;
+    });
+    return list;
+  }, [data, sevFilter, search, sortField, sortDir]);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+  if (!data?.findings?.length) return <EmptyState message="No vulnerabilities found." />;
+
+  const SortIcon = sortDir === 'asc' ? SortAsc : SortDesc;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-48">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input
+            className="input pl-9 w-full"
+            placeholder="Search findings..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <select
+          className="input text-sm"
+          value={sevFilter}
+          onChange={(e) => setSevFilter(e.target.value)}
+        >
+          <option value="all">All Severities</option>
+          {['critical','high','medium','low','info'].map((s) => (
+            <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+          ))}
+        </select>
+        <span className="text-xs text-slate-500">{findings.length} findings</span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-cyber-border text-left text-xs text-slate-500">
+              {[
+                { field: 'severity', label: 'Severity' },
+                { field: 'title',    label: 'Title' },
+                { field: 'url',      label: 'URL' },
+                { field: 'template', label: 'Template' },
+              ].map(({ field, label }) => (
+                <th
+                  key={field}
+                  className="pb-2 pr-4 font-medium cursor-pointer hover:text-slate-300 transition-colors select-none"
+                  onClick={() => toggleSort(field)}
+                >
+                  <span className="flex items-center gap-1">
+                    {label}
+                    {sortField === field && <SortIcon className="w-3 h-3" />}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cyber-border/40">
+            {findings.map((f, i) => (
+              <tr key={i} className="hover:bg-cyber-card/50 transition-colors">
+                <td className="py-2 pr-4"><SeverityBadge severity={f.severity} /></td>
+                <td className="py-2 pr-4 text-slate-200 max-w-xs">{f.title}</td>
+                <td className="py-2 pr-4 font-mono text-xs text-cyber-accent max-w-xs truncate">
+                  <a href={f.url} target="_blank" rel="noreferrer" className="hover:underline flex items-center gap-1">
+                    {f.url}
+                    <ExternalLink className="w-3 h-3 opacity-50 flex-shrink-0" />
+                  </a>
+                </td>
+                <td className="py-2 text-xs text-slate-500 font-mono">{f.template}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Screenshots Tab ───────────────────────────────────────────────────────────
+function ScreenshotsTab({ target }) {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const PAGE_SIZE = 20;
+
+  const load = useCallback((p) => {
+    setLoading(true);
+    api.getScreenshots(target, p, PAGE_SIZE)
+      .then((d) => { setData(d); setPage(p); })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  useEffect(() => { load(1); }, [load]);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+  if (!data?.screenshots?.length) return <EmptyState message="No screenshots found." />;
+
+  const pagination = <Pagination page={data.page} pages={data.pages} onPage={load} />;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-slate-500">{data.total} screenshots</span>
+        {pagination}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        {data.screenshots.map((filename) => (
+          <div
+            key={filename}
+            className="card border border-cyber-border overflow-hidden group cursor-pointer hover:border-cyber-accent/40 transition-colors"
+            onClick={() => window.open(api.screenshotUrl(target, filename), '_blank')}
+          >
+            <div className="aspect-video bg-slate-800 overflow-hidden">
+              <img
+                src={api.screenshotUrl(target, filename)}
+                alt={filename}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                loading="lazy"
+              />
+            </div>
+            <div className="px-2 py-1.5">
+              <p className="text-xs text-slate-500 font-mono truncate">{filename}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-center">{pagination}</div>
+    </div>
+  );
+}
+
+// ── Commands Tab ──────────────────────────────────────────────────────────────
+function CommandsTab({ job }) {
+  const commands = useMemo(() => {
+    if (!job) return [];
+    const cmds = job.results?.commands || job.config?.commands || [];
+    return cmds;
+  }, [job]);
+
+  if (!commands.length) return <EmptyState message="No command log available." />;
+
+  return (
+    <div className="code-block max-h-[65vh] overflow-y-auto space-y-2">
+      {commands.map((cmd, i) => (
+        <div key={i} className="font-mono text-xs">
+          <span className="text-cyber-accent">$</span>{' '}
+          <span className="text-slate-300">{typeof cmd === 'string' ? cmd : JSON.stringify(cmd)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+function LoadingState() {
+  return (
+    <div className="flex items-center justify-center py-16 gap-2 text-slate-500">
+      <Loader2 className="w-5 h-5 animate-spin" />
+      <span>Carregando...</span>
+    </div>
+  );
+}
+function ErrorState({ message }) {
+  return (
+    <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/30 rounded-lg p-4">
+      <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+      <div>
+        <p className="text-red-400 font-medium">Error</p>
+        <p className="text-red-400/70 text-sm mt-1">{message}</p>
+      </div>
+    </div>
+  );
+}
+function EmptyState({ message }) {
+  return (
+    <div className="text-center py-16 text-slate-600">
+      <Filter className="w-8 h-8 mx-auto mb-2 opacity-40" />
+      <p className="text-sm">{message}</p>
+    </div>
+  );
+}
+
+// ── Main JobReport ────────────────────────────────────────────────────────────
+export default function JobReport({ target, onBack }) {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [job, setJob] = useState(null);
+  const [nucleiData, setNucleiData] = useState(null);
+  const [subData, setSubData] = useState(null);
+  const [httpxData, setHttpxData] = useState(null);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    // Load overview data
+    Promise.all([
+      api.getJobs().then((jobs) => jobs.find((j) => j.target === target) || null).catch(() => null),
+      api.getNuclei(target).catch(() => null),
+      api.getSubdomains(target).catch(() => null),
+      api.getHttpx(target).catch(() => null),
+    ]).then(([j, n, s, h]) => {
+      setJob(j);
+      setNucleiData(n);
+      setSubData(s);
+      setHttpxData(h);
+    });
+  }, [target]);
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const res = await api.exportReport(target);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${target}-report.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(`Export failed: ${err.message}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <div className="p-6 space-y-5 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <button className="btn-ghost flex items-center gap-1 text-sm" onClick={onBack}>
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <div className="h-4 w-px bg-cyber-border" />
+          <h1 className="text-lg font-bold text-slate-100 font-mono">{target}</h1>
+        </div>
+        <button
+          className="btn-primary flex items-center gap-2 text-sm"
+          onClick={handleExport}
+          disabled={exporting}
+        >
+          {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          Export JSON
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-1 border-b border-cyber-border overflow-x-auto pb-0">
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${
+                active
+                  ? 'border-cyber-accent text-cyber-accent'
+                  : 'border-transparent text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab content */}
+      <div>
+        {activeTab === 'overview' && (
+          <OverviewTab
+            target={target}
+            job={job}
+            nucleiData={nucleiData}
+            subData={subData}
+            httpxData={httpxData}
+            onExport={handleExport}
+            exporting={exporting}
+          />
+        )}
+        {activeTab === 'subdomains' && <SubdomainsTab target={target} />}
+        {activeTab === 'livehosts' && <LiveHostsTab target={target} />}
+        {activeTab === 'vulns' && <VulnsTab target={target} />}
+        {activeTab === 'screenshots' && <ScreenshotsTab target={target} />}
+        {activeTab === 'commands' && <CommandsTab job={job} />}
+      </div>
+    </div>
+  );
+}

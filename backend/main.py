@@ -1,0 +1,894 @@
+"""
+PentestArsenal Backend - Main FastAPI application.
+Exposes REST API + WebSocket for the React SPA.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import logging.handlers
+import os
+import re
+import uuid
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+import aiofiles
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from auth import (
+    UserInDB,
+    auth_router,
+    ensure_default_admin,
+    get_current_user,
+    require_admin,
+    users_router,
+)
+from cleanup import cleanup_manager
+from config import settings
+from jobs import Job, broadcast_job_update, job_manager, job_to_dict, set_broadcast_fn
+from monitor import monitor_manager
+from system_monitor import get_stats
+from tools_check import check_tools, try_install
+
+# ---------------------------------------------------------------------------
+# Logging setup: in-memory ring buffer for /api/logs endpoint
+# ---------------------------------------------------------------------------
+
+LOG_BUFFER_SIZE = 1000
+_log_buffer: deque = deque(maxlen=LOG_BUFFER_SIZE)
+
+
+class _BufferHandler(logging.Handler):
+    """Custom handler that appends log records to in-memory deque."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            entry = {
+                "ts": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+                "level": record.levelname,
+                "source": record.name,
+                "message": self.format(record),
+            }
+            _log_buffer.append(entry)
+        except Exception:
+            pass
+
+
+def _setup_logging() -> None:
+    fmt = logging.Formatter("%(asctime)s %(levelname)-8s %(name)s: %(message)s")
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+
+    # Console handler
+    ch = logging.StreamHandler()
+    ch.setFormatter(fmt)
+    root.addHandler(ch)
+
+    # In-memory buffer handler
+    bh = _BufferHandler()
+    bh.setFormatter(fmt)
+    root.addHandler(bh)
+
+
+_setup_logging()
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# FastAPI app
+# ---------------------------------------------------------------------------
+
+app = FastAPI(
+    title="PentestArsenal Backend",
+    version="1.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------------------------------------------------------------------------
+# WebSocket manager
+# ---------------------------------------------------------------------------
+
+
+class WSManager:
+    def __init__(self) -> None:
+        self.connections: list[WebSocket] = []
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        self.connections.append(ws)
+
+    def disconnect(self, ws: WebSocket) -> None:
+        try:
+            self.connections.remove(ws)
+        except ValueError:
+            pass
+
+    async def broadcast(self, msg: dict) -> None:
+        dead: list[WebSocket] = []
+        for ws in list(self.connections):
+            try:
+                await ws.send_json(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+
+ws_manager = WSManager()
+
+
+# Wire up the job broadcast function to use our ws_manager
+async def _ws_broadcast(msg: dict) -> None:
+    await ws_manager.broadcast(msg)
+
+
+set_broadcast_fn(_ws_broadcast)
+
+# ---------------------------------------------------------------------------
+# Startup / shutdown
+# ---------------------------------------------------------------------------
+
+
+@app.on_event("startup")
+async def on_startup() -> None:
+    logger.info("Starting PentestArsenal Backend...")
+
+    # Ensure data directory exists
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+
+    # Create default admin user if needed
+    ensure_default_admin()
+
+    # Start job manager workers
+    await job_manager.start()
+
+    # Start cleanup scheduler
+    cleanup_manager.start()
+
+    # Start monitor manager
+    await monitor_manager.start()
+
+    # Initial tools check
+    tools = check_tools()
+    available = sum(1 for t in tools.values() if t["available"])
+    logger.info("Tools check: %d/%d available", available, len(tools))
+
+    logger.info(
+        "Backend ready on %s:%d (HTTPS=%s)",
+        settings.HOST, settings.PORT, settings.HTTPS,
+    )
+
+
+@app.on_event("shutdown")
+async def on_shutdown() -> None:
+    cleanup_manager.stop()
+    await monitor_manager.stop()
+    logger.info("Backend shutdown complete")
+
+
+# ---------------------------------------------------------------------------
+# Register routers
+# ---------------------------------------------------------------------------
+
+app.include_router(auth_router)
+app.include_router(users_router)
+
+# ---------------------------------------------------------------------------
+# /api/jobs
+# ---------------------------------------------------------------------------
+
+jobs_router = APIRouter(prefix="/api/jobs", tags=["jobs"])
+
+
+class CreateJobRequest(BaseModel):
+    target: str
+    steps: list[str] = [
+        "subdomain_enum",
+        "dns_probe",
+        "http_probe",
+        "screenshot",
+        "web_discovery",
+        "vuln_scan_nuclei",
+        "vuln_scan_nikto",
+    ]
+    options: dict = {}
+
+
+@jobs_router.get("/")
+async def list_jobs(_: UserInDB = Depends(get_current_user)) -> list[dict]:
+    return [job_to_dict(j) for j in job_manager.list_jobs()]
+
+
+@jobs_router.get("/completed")
+async def list_completed_jobs(_: UserInDB = Depends(get_current_user)) -> list[dict]:
+    return job_manager.list_completed()
+
+
+@jobs_router.post("/", status_code=201)
+async def create_job(
+    req: CreateJobRequest,
+    current_user: UserInDB = Depends(get_current_user),
+) -> dict:
+    target = req.target.strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Target cannot be empty")
+
+    job = Job(
+        id=f"job_{uuid.uuid4().hex[:8]}",
+        target=target,
+        status="queued",
+        created_at=datetime.now(timezone.utc).isoformat(),
+        config={"steps": req.steps, "options": req.options},
+        created_by=current_user.username,
+    )
+    await job_manager.submit(job)
+    return job_to_dict(job)
+
+
+@jobs_router.get("/{job_id}")
+async def get_job(
+    job_id: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    job = job_manager.get_job(job_id)
+    if job is None:
+        # Check completed jobs
+        completed = job_manager.list_completed()
+        for j in completed:
+            if j.get("id") == job_id:
+                return j
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job_to_dict(job)
+
+
+@jobs_router.post("/{job_id}/pause")
+async def pause_job(
+    job_id: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    try:
+        await job_manager.pause(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    job = job_manager.get_job(job_id)
+    return job_to_dict(job) if job else {"status": "paused"}
+
+
+@jobs_router.post("/{job_id}/resume")
+async def resume_job(
+    job_id: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    try:
+        await job_manager.resume(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    job = job_manager.get_job(job_id)
+    return job_to_dict(job) if job else {"status": "running"}
+
+
+@jobs_router.delete("/{job_id}")
+async def cancel_job(
+    job_id: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    try:
+        await job_manager.cancel(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"detail": "Cancellation requested", "job_id": job_id}
+
+
+app.include_router(jobs_router)
+
+# ---------------------------------------------------------------------------
+# /api/reports/{target}
+# ---------------------------------------------------------------------------
+
+reports_router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+
+def _target_dir(target: str) -> str:
+    return os.path.join(settings.DATA_DIR, target)
+
+
+def _assert_target(target: str) -> str:
+    # Sanitise: only allow safe path components
+    if ".." in target or "/" in target or "\\" in target:
+        raise HTTPException(status_code=400, detail="Invalid target name")
+    tdir = _target_dir(target)
+    if not os.path.isdir(tdir):
+        raise HTTPException(status_code=404, detail="Target directory not found")
+    return tdir
+
+
+@reports_router.get("/{target}/")
+@reports_router.get("/{target}")
+async def report_overview(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    structure: dict[str, Any] = {"target": target, "files": {}}
+    for fname in os.listdir(tdir):
+        fpath = os.path.join(tdir, fname)
+        if os.path.isfile(fpath):
+            structure["files"][fname] = os.path.getsize(fpath)
+        elif os.path.isdir(fpath):
+            subfiles = os.listdir(fpath)
+            structure["files"][fname] = {
+                "type": "directory",
+                "count": len(subfiles),
+                "files": subfiles[:100],
+            }
+    return structure
+
+
+@reports_router.get("/{target}/subdomains")
+async def report_subdomains(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "subdomains.txt")
+    if not os.path.exists(path):
+        return {"subdomains": [], "count": 0}
+    async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
+        content = await f.read()
+    subs = [l.strip() for l in content.splitlines() if l.strip()]
+    return {"subdomains": subs, "count": len(subs)}
+
+
+@reports_router.get("/{target}/httpx")
+async def report_httpx(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "httpx.txt")
+    if not os.path.exists(path):
+        return {"hosts": [], "count": 0}
+    async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
+        content = await f.read()
+    hosts = [l.strip() for l in content.splitlines() if l.strip()]
+    return {"hosts": hosts, "count": len(hosts)}
+
+
+@reports_router.get("/{target}/nuclei")
+async def report_nuclei(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "nuclei.txt")
+    json_path = os.path.join(tdir, "nuclei.json")
+
+    findings: list[dict] = []
+    severity_counts: dict[str, int] = {
+        "critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0
+    }
+
+    # Prefer JSON output
+    if os.path.exists(json_path):
+        try:
+            async with aiofiles.open(json_path, "r", encoding="utf-8", errors="replace") as f:
+                content = await f.read()
+            for line in content.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    sev = entry.get("info", {}).get("severity", "info").lower()
+                    findings.append({
+                        "template": entry.get("template-id", ""),
+                        "name": entry.get("info", {}).get("name", ""),
+                        "severity": sev,
+                        "host": entry.get("host", ""),
+                        "matched": entry.get("matched-at", ""),
+                        "timestamp": entry.get("timestamp", ""),
+                    })
+                    if sev in severity_counts:
+                        severity_counts[sev] += 1
+                except json.JSONDecodeError:
+                    pass
+        except Exception as exc:
+            logger.warning("Failed to parse nuclei.json for %s: %s", target, exc)
+
+    elif os.path.exists(path):
+        async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+        for line in content.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            m = re.search(r"\[(critical|high|medium|low|info)\]", line, re.I)
+            sev = m.group(1).lower() if m else "info"
+            findings.append({"raw": line, "severity": sev})
+            if sev in severity_counts:
+                severity_counts[sev] += 1
+
+    return {
+        "findings": findings,
+        "counts": severity_counts,
+        "total": len(findings),
+    }
+
+
+@reports_router.get("/{target}/screenshots")
+async def report_screenshots(
+    target: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    tdir = _assert_target(target)
+    screenshots_dir = os.path.join(tdir, "screenshots")
+    if not os.path.isdir(screenshots_dir):
+        return {"screenshots": [], "total": 0, "page": page, "page_size": page_size}
+
+    all_files = sorted(
+        f for f in os.listdir(screenshots_dir)
+        if f.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp"))
+    )
+    total = len(all_files)
+    start = (page - 1) * page_size
+    end = start + page_size
+    page_files = all_files[start:end]
+
+    return {
+        "screenshots": page_files,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": max(1, (total + page_size - 1) // page_size),
+    }
+
+
+@reports_router.get("/{target}/screenshots/{filename}")
+async def serve_screenshot(
+    target: str,
+    filename: str,
+    _: UserInDB = Depends(get_current_user),
+) -> FileResponse:
+    tdir = _assert_target(target)
+    # Sanitize filename
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    fpath = os.path.join(tdir, "screenshots", filename)
+    if not os.path.isfile(fpath):
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(fpath)
+
+
+@reports_router.get("/{target}/commands")
+async def report_commands(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    # Gather command lines from job logs stored in completed_jobs
+    commands: list[str] = []
+    for job_dict in job_manager.list_completed():
+        if job_dict.get("target") == target:
+            for log_entry in job_dict.get("logs", []):
+                msg = log_entry.get("message", "")
+                if msg.startswith("Running:"):
+                    commands.append(msg)
+    # Also from active jobs
+    for job in job_manager.list_jobs():
+        if job.target == target:
+            for log_entry in job.logs:
+                msg = log_entry.get("message", "")
+                if msg.startswith("Running:"):
+                    commands.append(msg)
+    return {"commands": commands, "count": len(commands)}
+
+
+@reports_router.get("/{target}/export")
+async def export_report(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    report: dict[str, Any] = {"target": target, "exported_at": datetime.now(timezone.utc).isoformat()}
+
+    # Subdomains
+    subs_path = os.path.join(tdir, "subdomains.txt")
+    if os.path.exists(subs_path):
+        async with aiofiles.open(subs_path, "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+        report["subdomains"] = [l.strip() for l in content.splitlines() if l.strip()]
+
+    # Live hosts
+    httpx_path = os.path.join(tdir, "httpx.txt")
+    if os.path.exists(httpx_path):
+        async with aiofiles.open(httpx_path, "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+        report["live_hosts"] = [l.strip() for l in content.splitlines() if l.strip()]
+
+    # Nuclei findings (call internal logic directly)
+    nuclei_data = await report_nuclei(target, _)  # _ is the current UserInDB, satisfies the dep
+    report["nuclei"] = nuclei_data
+
+    # Resolved hosts
+    resolved_path = os.path.join(tdir, "resolved.txt")
+    if os.path.exists(resolved_path):
+        async with aiofiles.open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+        report["resolved"] = [l.strip() for l in content.splitlines() if l.strip()]
+
+    # Screenshot count
+    screenshots_dir = os.path.join(tdir, "screenshots")
+    if os.path.isdir(screenshots_dir):
+        report["screenshot_count"] = len([
+            f for f in os.listdir(screenshots_dir)
+            if f.lower().endswith((".png", ".jpg", ".jpeg"))
+        ])
+
+    return report
+
+
+app.include_router(reports_router)
+
+# ---------------------------------------------------------------------------
+# /api/system
+# ---------------------------------------------------------------------------
+
+system_router = APIRouter(prefix="/api/system", tags=["system"])
+
+
+@system_router.get("/stats")
+async def system_stats(_: UserInDB = Depends(get_current_user)) -> dict:
+    return get_stats()
+
+
+@system_router.get("/tools")
+async def system_tools(_: UserInDB = Depends(get_current_user)) -> dict:
+    return check_tools()
+
+
+class InstallRequest(BaseModel):
+    pass  # No body needed; tool name is in the path
+
+
+@system_router.post("/tools/{tool_name}/install")
+async def install_tool(
+    tool_name: str,
+    _: UserInDB = Depends(require_admin),
+) -> dict:
+    success = await try_install(tool_name)
+    return {"tool": tool_name, "success": success}
+
+
+app.include_router(system_router)
+
+# ---------------------------------------------------------------------------
+# /api/monitors
+# ---------------------------------------------------------------------------
+
+monitors_router = APIRouter(prefix="/api/monitors", tags=["monitors"])
+
+
+class AddMonitorRequest(BaseModel):
+    name: str
+    url: str
+    interval_minutes: int = 60
+
+
+@monitors_router.get("/")
+async def list_monitors(_: UserInDB = Depends(get_current_user)) -> list[dict]:
+    from dataclasses import asdict
+    return [asdict(m) for m in monitor_manager.list_monitors()]
+
+
+@monitors_router.post("/", status_code=201)
+async def add_monitor(
+    req: AddMonitorRequest, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    from dataclasses import asdict
+    mc = monitor_manager.add_monitor(req.name, req.url, req.interval_minutes)
+    return asdict(mc)
+
+
+@monitors_router.delete("/{monitor_id}", status_code=204)
+async def remove_monitor(
+    monitor_id: str, _: UserInDB = Depends(get_current_user)
+) -> None:
+    if not monitor_manager.remove_monitor(monitor_id):
+        raise HTTPException(status_code=404, detail="Monitor not found")
+
+
+@monitors_router.get("/{monitor_id}/status")
+async def monitor_status(
+    monitor_id: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    from dataclasses import asdict
+    mc = monitor_manager.get_status(monitor_id)
+    if mc is None:
+        raise HTTPException(status_code=404, detail="Monitor not found")
+    return asdict(mc)
+
+
+app.include_router(monitors_router)
+
+# ---------------------------------------------------------------------------
+# /api/logs
+# ---------------------------------------------------------------------------
+
+logs_router = APIRouter(prefix="/api/logs", tags=["logs"])
+
+
+@logs_router.get("/")
+async def get_logs(
+    source: Optional[str] = Query(None),
+    level: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    entries = list(_log_buffer)
+
+    if source:
+        entries = [e for e in entries if source.lower() in e.get("source", "").lower()]
+    if level:
+        entries = [e for e in entries if e.get("level", "").upper() == level.upper()]
+    if search:
+        entries = [e for e in entries if search.lower() in e.get("message", "").lower()]
+
+    total = len(entries)
+    paged = entries[offset: offset + limit]
+
+    return {
+        "logs": paged,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+app.include_router(logs_router)
+
+# ---------------------------------------------------------------------------
+# /api/settings
+# ---------------------------------------------------------------------------
+
+settings_router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+class UpdateSettingsRequest(BaseModel):
+    MAX_WORKERS: Optional[int] = None
+    CLEANUP_ENABLED: Optional[bool] = None
+    CLEANUP_INTERVAL_HOURS: Optional[int] = None
+    RETENTION_DAYS_SCREENSHOTS: Optional[int] = None
+    RETENTION_DAYS_LOGS: Optional[int] = None
+    CORS_ORIGINS: Optional[list[str]] = None
+
+
+@settings_router.get("/")
+async def get_settings(_: UserInDB = Depends(require_admin)) -> dict:
+    return {
+        "ALGORITHM": settings.ALGORITHM,
+        "TOKEN_EXPIRE_MINUTES": settings.TOKEN_EXPIRE_MINUTES,
+        "MAX_WORKERS": settings.MAX_WORKERS,
+        "MAX_TOOL_WORKERS": settings.MAX_TOOL_WORKERS,
+        "HOST": settings.HOST,
+        "PORT": settings.PORT,
+        "HTTPS": settings.HTTPS,
+        "DATA_DIR": settings.DATA_DIR,
+        "CLEANUP_ENABLED": settings.CLEANUP_ENABLED,
+        "CLEANUP_INTERVAL_HOURS": settings.CLEANUP_INTERVAL_HOURS,
+        "RETENTION_DAYS_SCREENSHOTS": settings.RETENTION_DAYS_SCREENSHOTS,
+        "RETENTION_DAYS_LOGS": settings.RETENTION_DAYS_LOGS,
+        "FRONTEND_DIR": settings.FRONTEND_DIR,
+        "CORS_ORIGINS": settings.CORS_ORIGINS,
+    }
+
+
+@settings_router.put("/")
+async def update_settings(
+    req: UpdateSettingsRequest, _: UserInDB = Depends(require_admin)
+) -> dict:
+    """Update mutable runtime settings (changes are in-memory; restart to persist)."""
+    if req.MAX_WORKERS is not None and req.MAX_WORKERS > 0:
+        object.__setattr__(settings, "MAX_WORKERS", req.MAX_WORKERS)
+    if req.CLEANUP_ENABLED is not None:
+        object.__setattr__(settings, "CLEANUP_ENABLED", req.CLEANUP_ENABLED)
+    if req.CLEANUP_INTERVAL_HOURS is not None and req.CLEANUP_INTERVAL_HOURS > 0:
+        object.__setattr__(settings, "CLEANUP_INTERVAL_HOURS", req.CLEANUP_INTERVAL_HOURS)
+    if req.RETENTION_DAYS_SCREENSHOTS is not None and req.RETENTION_DAYS_SCREENSHOTS > 0:
+        object.__setattr__(settings, "RETENTION_DAYS_SCREENSHOTS", req.RETENTION_DAYS_SCREENSHOTS)
+    if req.RETENTION_DAYS_LOGS is not None and req.RETENTION_DAYS_LOGS > 0:
+        object.__setattr__(settings, "RETENTION_DAYS_LOGS", req.RETENTION_DAYS_LOGS)
+    if req.CORS_ORIGINS is not None:
+        object.__setattr__(settings, "CORS_ORIGINS", req.CORS_ORIGINS)
+
+    return await get_settings(_)
+
+
+app.include_router(settings_router)
+
+# ---------------------------------------------------------------------------
+# /ws WebSocket endpoint
+# ---------------------------------------------------------------------------
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(ws: WebSocket) -> None:
+    await ws_manager.connect(ws)
+    logger.debug("WebSocket client connected: %s", ws.client)
+
+    async def stats_broadcaster() -> None:
+        while True:
+            try:
+                stats = get_stats()
+                tools = check_tools()
+                await ws.send_json({
+                    "type": "stats",
+                    "stats": stats,
+                    "tools": tools,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                })
+            except Exception:
+                break
+            await asyncio.sleep(3)
+
+    # Send initial state immediately
+    try:
+        stats = get_stats()
+        tools = check_tools()
+        await ws.send_json({
+            "type": "init",
+            "stats": stats,
+            "tools": tools,
+            "jobs": [job_to_dict(j) for j in job_manager.list_jobs()],
+            "ts": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception as exc:
+        logger.debug("Failed to send WS init message: %s", exc)
+
+    broadcaster_task = asyncio.create_task(stats_broadcaster())
+
+    try:
+        while True:
+            try:
+                data = await asyncio.wait_for(ws.receive_json(), timeout=30)
+            except asyncio.TimeoutError:
+                # Send keepalive ping
+                try:
+                    await ws.send_json({"type": "ping"})
+                except Exception:
+                    break
+                continue
+
+            if isinstance(data, dict):
+                msg_type = data.get("type")
+                if msg_type == "ping":
+                    await ws.send_json({"type": "pong"})
+                elif msg_type == "subscribe_job":
+                    job_id = data.get("job_id")
+                    if job_id:
+                        job = job_manager.get_job(job_id)
+                        if job:
+                            await ws.send_json({
+                                "type": "job_update",
+                                "job": job_to_dict(job),
+                            })
+    except WebSocketDisconnect:
+        logger.debug("WebSocket client disconnected: %s", ws.client)
+    except Exception as exc:
+        logger.debug("WebSocket error: %s", exc)
+    finally:
+        broadcaster_task.cancel()
+        ws_manager.disconnect(ws)
+
+
+# ---------------------------------------------------------------------------
+# Health check
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/health")
+async def health() -> dict:
+    return {"status": "ok", "ts": datetime.now(timezone.utc).isoformat()}
+
+
+# ---------------------------------------------------------------------------
+# Static files (React SPA)
+# ---------------------------------------------------------------------------
+
+if os.path.isdir(settings.FRONTEND_DIR):
+    app.mount(
+        "/",
+        StaticFiles(directory=settings.FRONTEND_DIR, html=True),
+        name="static",
+    )
+    logger.info("Serving static files from: %s", settings.FRONTEND_DIR)
+
+
+# ---------------------------------------------------------------------------
+# Self-signed certificate generation
+# ---------------------------------------------------------------------------
+
+
+def _generate_self_signed_cert(cert_path: str, key_path: str) -> None:
+    """Generate a self-signed TLS certificate using openssl subprocess."""
+    import subprocess
+
+    os.makedirs(os.path.dirname(cert_path) or ".", exist_ok=True)
+    logger.warning("Generating self-signed certificate at %s", cert_path)
+
+    cmd = [
+        "openssl", "req", "-x509",
+        "-newkey", "rsa:4096",
+        "-keyout", key_path,
+        "-out", cert_path,
+        "-days", "365",
+        "-nodes",
+        "-subj", "/CN=pentest-arsenal/O=PentestArsenal/C=US",
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"openssl failed (rc={result.returncode}): {result.stderr}"
+        )
+    logger.info("Self-signed certificate generated at %s", cert_path)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    ssl_opts: dict[str, str] = {}
+
+    if settings.HTTPS:
+        cert = settings.SSL_CERT
+        key = settings.SSL_KEY
+        if not os.path.exists(cert):
+            try:
+                _generate_self_signed_cert(cert, key)
+            except Exception as exc:
+                logger.error("Failed to generate SSL cert: %s", exc)
+                logger.warning("Falling back to HTTP")
+                settings_https_off = True
+            else:
+                settings_https_off = False
+        else:
+            settings_https_off = False
+
+        if not settings_https_off:
+            ssl_opts = {"ssl_keyfile": key, "ssl_certfile": cert}
+
+    uvicorn.run(
+        "main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=False,
+        log_level="info",
+        **ssl_opts,
+    )

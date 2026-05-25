@@ -1,0 +1,790 @@
+"""
+Recon pipeline for PentestArsenal Backend.
+Orchestrates external security tools in a defined sequence.
+All tools are checked for availability before execution.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import shutil
+from datetime import datetime, timezone
+from typing import Any, Callable, Coroutine, Optional
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Pipeline configuration
+# ---------------------------------------------------------------------------
+
+PIPELINE_STEPS = [
+    "subdomain_enum",
+    "dns_probe",
+    "http_probe",
+    "screenshot",
+    "web_discovery",
+    "vuln_scan_nuclei",
+    "vuln_scan_nikto",
+]
+
+STEP_WEIGHTS: dict[str, int] = {
+    "subdomain_enum": 20,
+    "dns_probe": 10,
+    "http_probe": 15,
+    "screenshot": 10,
+    "web_discovery": 15,
+    "vuln_scan_nuclei": 20,
+    "vuln_scan_nikto": 10,
+}
+
+
+# ---------------------------------------------------------------------------
+# Helper: run an external tool as subprocess
+# ---------------------------------------------------------------------------
+
+
+async def run_tool(
+    cmd: list[str],
+    cwd: str,
+    timeout: int,
+    log_fn: Callable[[str, str], None],
+    cancel_flag: dict[str, bool],
+    job_id: str = "",
+) -> tuple[int, str, str]:
+    """
+    Run *cmd* as a subprocess, streaming stdout line-by-line to *log_fn*.
+    Returns (returncode, full_stdout, full_stderr).
+    Respects cancel_flag[job_id].
+    """
+    stdout_lines: list[str] = []
+    stderr_lines: list[str] = []
+
+    log_fn(f"Running: {' '.join(cmd)}", "DEBUG")
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+        )
+
+        async def read_stream(stream: asyncio.StreamReader, buf: list[str], level: str) -> None:
+            while True:
+                if cancel_flag.get(job_id):
+                    break
+                try:
+                    line_bytes = await asyncio.wait_for(stream.readline(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+                if not line_bytes:
+                    break
+                line = line_bytes.decode("utf-8", errors="replace").rstrip()
+                buf.append(line)
+                if line:
+                    log_fn(line, level)
+
+        stdout_task = asyncio.create_task(read_stream(proc.stdout, stdout_lines, "DEBUG"))
+        stderr_task = asyncio.create_task(read_stream(proc.stderr, stderr_lines, "WARNING"))
+
+        deadline = asyncio.get_event_loop().time() + timeout
+        while True:
+            if cancel_flag.get(job_id):
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                break
+            remaining = deadline - asyncio.get_event_loop().time()
+            if remaining <= 0:
+                log_fn(f"Tool timed out after {timeout}s", "WARNING")
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                break
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=min(remaining, 2.0))
+                break
+            except asyncio.TimeoutError:
+                continue
+
+        await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+        rc = proc.returncode if proc.returncode is not None else -1
+        return rc, "\n".join(stdout_lines), "\n".join(stderr_lines)
+
+    except FileNotFoundError:
+        log_fn(f"Tool not found: {cmd[0]}", "ERROR")
+        return -1, "", f"Tool not found: {cmd[0]}"
+    except Exception as exc:
+        log_fn(f"run_tool error: {exc}", "ERROR")
+        return -1, "", str(exc)
+
+
+# ---------------------------------------------------------------------------
+# Helpers: file utilities
+# ---------------------------------------------------------------------------
+
+
+def _read_lines(path: str) -> list[str]:
+    if not os.path.exists(path):
+        return []
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return [l.rstrip() for l in f if l.strip()]
+
+
+def _write_lines(path: str, lines: list[str]) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+
+
+def _tool(name: str) -> Optional[str]:
+    return shutil.which(name)
+
+
+# ---------------------------------------------------------------------------
+# Step: subdomain_enum
+# ---------------------------------------------------------------------------
+
+
+async def run_subdomain_enum(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    all_subs: set[str] = set()
+
+    async def _run_sub_tool(name: str, cmd: list[str], output_file: str) -> None:
+        if not _tool(cmd[0]):
+            log_fn(f"[subdomain_enum] {name} not found, skipping", "WARNING")
+            return
+        rc, stdout, _ = await run_tool(cmd, outdir, 600, log_fn, cancel_flag, job_id)
+        if rc == 0 and os.path.exists(output_file):
+            lines = _read_lines(output_file)
+            all_subs.update(lines)
+            log_fn(f"[subdomain_enum] {name}: {len(lines)} subdomains", "INFO")
+        elif stdout.strip():
+            # Some tools write to stdout instead of file
+            lines = [l for l in stdout.splitlines() if l.strip()]
+            all_subs.update(lines)
+            log_fn(f"[subdomain_enum] {name} (stdout): {len(lines)} subdomains", "INFO")
+
+    # subfinder
+    sf_out = os.path.join(outdir, "subs_subfinder.txt")
+    await _run_sub_tool(
+        "subfinder",
+        ["subfinder", "-d", target, "-o", sf_out, "-silent"],
+        sf_out,
+    )
+    if cancel_flag.get(job_id):
+        return {"subdomains": 0}
+
+    # amass (passive)
+    am_out = os.path.join(outdir, "subs_amass.txt")
+    await _run_sub_tool(
+        "amass",
+        ["amass", "enum", "-passive", "-d", target, "-o", am_out],
+        am_out,
+    )
+    if cancel_flag.get(job_id):
+        return {"subdomains": 0}
+
+    # assetfinder
+    af_out = os.path.join(outdir, "subs_assetfinder.txt")
+    if _tool("assetfinder"):
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "assetfinder", "--subs-only", target,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=outdir,
+            )
+            stdout_bytes, _ = await asyncio.wait_for(proc.communicate(), timeout=300)
+            lines = [l for l in stdout_bytes.decode("utf-8", errors="replace").splitlines() if l.strip()]
+            _write_lines(af_out, lines)
+            all_subs.update(lines)
+            log_fn(f"[subdomain_enum] assetfinder: {len(lines)} subdomains", "INFO")
+        except asyncio.TimeoutError:
+            log_fn("[subdomain_enum] assetfinder timed out", "WARNING")
+        except Exception as exc:
+            log_fn(f"[subdomain_enum] assetfinder error: {exc}", "WARNING")
+    else:
+        log_fn("[subdomain_enum] assetfinder not found, skipping", "WARNING")
+
+    if cancel_flag.get(job_id):
+        return {"subdomains": 0}
+
+    # findomain
+    fd_out = os.path.join(outdir, "subs_findomain.txt")
+    await _run_sub_tool(
+        "findomain",
+        ["findomain", "-t", target, "-u", fd_out],
+        fd_out,
+    )
+
+    # Merge and deduplicate
+    merged = os.path.join(outdir, "subdomains.txt")
+    # Filter valid-looking hostnames
+    clean = sorted({s.lower().strip() for s in all_subs if s.strip() and "." in s})
+    _write_lines(merged, clean)
+    log_fn(f"[subdomain_enum] Total unique subdomains: {len(clean)}", "INFO")
+
+    return {"subdomains": len(clean)}
+
+
+# ---------------------------------------------------------------------------
+# Step: dns_probe
+# ---------------------------------------------------------------------------
+
+
+async def run_dns_probe(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    subs_file = os.path.join(outdir, "subdomains.txt")
+    resolved_file = os.path.join(outdir, "resolved.txt")
+
+    if not os.path.exists(subs_file) or not _read_lines(subs_file):
+        log_fn("[dns_probe] No subdomains file found, creating minimal set", "WARNING")
+        _write_lines(subs_file, [target, f"www.{target}"])
+
+    if _tool("dnsx"):
+        rc, stdout, stderr = await run_tool(
+            ["dnsx", "-l", subs_file, "-o", resolved_file, "-silent", "-resp"],
+            outdir,
+            600,
+            log_fn,
+            cancel_flag,
+            job_id,
+        )
+        if rc == 0:
+            resolved = _read_lines(resolved_file)
+            log_fn(f"[dns_probe] dnsx resolved {len(resolved)} hosts", "INFO")
+            return {"resolved": len(resolved)}
+    else:
+        log_fn("[dns_probe] dnsx not found, using fallback dig/ping", "WARNING")
+
+    # Fallback: try dig/nslookup per subdomain
+    subs = _read_lines(subs_file)
+    resolved: list[str] = []
+    for sub in subs[:500]:  # cap for safety
+        if cancel_flag.get(job_id):
+            break
+        dig_bin = _tool("dig") or _tool("nslookup")
+        if dig_bin:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    dig_bin, "+short", sub,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out_bytes, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
+                if out_bytes.decode("utf-8", errors="replace").strip():
+                    resolved.append(sub)
+            except Exception:
+                pass
+        else:
+            # Last resort: just pass subdomains through as resolved
+            resolved.append(sub)
+
+    _write_lines(resolved_file, resolved)
+    log_fn(f"[dns_probe] Fallback resolved {len(resolved)} hosts", "INFO")
+    return {"resolved": len(resolved)}
+
+
+# ---------------------------------------------------------------------------
+# Step: http_probe
+# ---------------------------------------------------------------------------
+
+
+async def run_http_probe(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    resolved_file = os.path.join(outdir, "resolved.txt")
+    httpx_file = os.path.join(outdir, "httpx.txt")
+
+    if not os.path.exists(resolved_file) or not _read_lines(resolved_file):
+        log_fn("[http_probe] No resolved.txt, using target directly", "WARNING")
+        _write_lines(resolved_file, [target, f"www.{target}"])
+
+    if not _tool("httpx"):
+        log_fn("[http_probe] httpx not found, skipping", "WARNING")
+        # Fallback: copy resolved to httpx.txt with http:// prefix
+        hosts = _read_lines(resolved_file)
+        http_hosts = [f"http://{h}" if not h.startswith("http") else h for h in hosts]
+        _write_lines(httpx_file, http_hosts)
+        return {"live_hosts": len(http_hosts)}
+
+    rc, stdout, stderr = await run_tool(
+        [
+            "httpx",
+            "-l", resolved_file,
+            "-o", httpx_file,
+            "-title",
+            "-tech-detect",
+            "-status-code",
+            "-silent",
+            "-follow-redirects",
+            "-timeout", "10",
+        ],
+        outdir,
+        900,
+        log_fn,
+        cancel_flag,
+        job_id,
+    )
+
+    live = _read_lines(httpx_file)
+    log_fn(f"[http_probe] httpx found {len(live)} live hosts", "INFO")
+    return {"live_hosts": len(live)}
+
+
+# ---------------------------------------------------------------------------
+# Step: screenshot
+# ---------------------------------------------------------------------------
+
+
+async def run_screenshot(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    httpx_file = os.path.join(outdir, "httpx.txt")
+    screenshots_dir = os.path.join(outdir, "screenshots")
+    os.makedirs(screenshots_dir, exist_ok=True)
+
+    if not os.path.exists(httpx_file) or not _read_lines(httpx_file):
+        log_fn("[screenshot] No httpx.txt, skipping screenshots", "WARNING")
+        return {"screenshots": 0}
+
+    # Try gowitness first
+    if _tool("gowitness"):
+        rc, _, _ = await run_tool(
+            [
+                "gowitness",
+                "file",
+                "-f", httpx_file,
+                "--screenshot-path", screenshots_dir,
+                "--disable-db",
+            ],
+            outdir,
+            900,
+            log_fn,
+            cancel_flag,
+            job_id,
+        )
+    elif _tool("aquatone"):
+        # aquatone reads from stdin
+        hosts = _read_lines(httpx_file)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "aquatone",
+                "-out", screenshots_dir,
+                "-screenshot-timeout", "30000",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=outdir,
+            )
+            input_data = "\n".join(hosts).encode()
+            await asyncio.wait_for(proc.communicate(input=input_data), timeout=900)
+        except asyncio.TimeoutError:
+            log_fn("[screenshot] aquatone timed out", "WARNING")
+        except Exception as exc:
+            log_fn(f"[screenshot] aquatone error: {exc}", "WARNING")
+    else:
+        log_fn("[screenshot] Neither gowitness nor aquatone found, skipping", "WARNING")
+
+    # Count screenshot files
+    count = 0
+    for fname in os.listdir(screenshots_dir):
+        if fname.lower().endswith((".png", ".jpg", ".jpeg")):
+            count += 1
+
+    log_fn(f"[screenshot] Captured {count} screenshots", "INFO")
+    return {"screenshots": count}
+
+
+# ---------------------------------------------------------------------------
+# Step: web_discovery
+# ---------------------------------------------------------------------------
+
+
+async def run_web_discovery(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    httpx_file = os.path.join(outdir, "httpx.txt")
+    ffuf_dir = os.path.join(outdir, "ffuf")
+    os.makedirs(ffuf_dir, exist_ok=True)
+
+    live_hosts = _read_lines(httpx_file) if os.path.exists(httpx_file) else []
+    # Extract just the URL (first field in httpx output)
+    urls = []
+    for line in live_hosts:
+        url = line.split()[0] if line.split() else line
+        if url.startswith("http"):
+            urls.append(url)
+
+    if not urls:
+        log_fn("[web_discovery] No live hosts, skipping", "WARNING")
+        return {"endpoints": 0}
+
+    total_endpoints = 0
+    wordlist = options.get("wordlist", "")
+
+    tool_name = None
+    if _tool("ffuf"):
+        tool_name = "ffuf"
+    elif _tool("feroxbuster"):
+        tool_name = "feroxbuster"
+
+    if not tool_name:
+        log_fn("[web_discovery] Neither ffuf nor feroxbuster found, skipping", "WARNING")
+        return {"endpoints": 0}
+
+    for url in urls[:20]:  # Cap at 20 hosts
+        if cancel_flag.get(job_id):
+            break
+        safe_name = re.sub(r"[^\w.-]", "_", url.replace("://", "_"))
+        out_file = os.path.join(ffuf_dir, f"{safe_name}.json")
+
+        if tool_name == "ffuf":
+            cmd = [
+                "ffuf",
+                "-u", f"{url}/FUZZ",
+                "-o", out_file,
+                "-of", "json",
+                "-mc", "200,201,204,301,302,307,401,403",
+                "-t", "50",
+                "-timeout", "10",
+                "-recursion-depth", "1",
+            ]
+            if wordlist and os.path.exists(wordlist):
+                cmd += ["-w", wordlist]
+            else:
+                # ffuf requires a wordlist; skip if none available
+                log_fn(f"[web_discovery] No wordlist for ffuf, skipping {url}", "WARNING")
+                continue
+        else:
+            cmd = [
+                "feroxbuster",
+                "-u", url,
+                "-o", out_file,
+                "--output-format", "json",
+                "--silent",
+                "--no-state",
+            ]
+            if wordlist and os.path.exists(wordlist):
+                cmd += ["-w", wordlist]
+
+        rc, stdout, _ = await run_tool(cmd, ffuf_dir, 300, log_fn, cancel_flag, job_id)
+
+        # Count findings from JSON output
+        if os.path.exists(out_file):
+            try:
+                import json
+                with open(out_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    results = data.get("results", [])
+                elif isinstance(data, list):
+                    results = data
+                else:
+                    results = []
+                total_endpoints += len(results)
+            except Exception:
+                pass
+
+    log_fn(f"[web_discovery] Total endpoints discovered: {total_endpoints}", "INFO")
+    return {"endpoints": total_endpoints}
+
+
+# ---------------------------------------------------------------------------
+# Step: vuln_scan_nuclei
+# ---------------------------------------------------------------------------
+
+
+async def run_vuln_nuclei(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    httpx_file = os.path.join(outdir, "httpx.txt")
+    nuclei_file = os.path.join(outdir, "nuclei.txt")
+    nuclei_json = os.path.join(outdir, "nuclei.json")
+
+    if not _tool("nuclei"):
+        log_fn("[vuln_nuclei] nuclei not found, skipping", "WARNING")
+        return {"critical": 0, "high": 0, "medium": 0, "low": 0}
+
+    # Build target list
+    if os.path.exists(httpx_file) and _read_lines(httpx_file):
+        targets_flag = ["-l", httpx_file]
+    else:
+        targets_flag = ["-u", f"https://{target}"]
+
+    severity = options.get("nuclei_severity", "critical,high,medium")
+
+    rc, stdout, _ = await run_tool(
+        [
+            "nuclei",
+            *targets_flag,
+            "-severity", severity,
+            "-o", nuclei_file,
+            "-json-export", nuclei_json,
+            "-silent",
+            "-no-interactsh",
+            "-timeout", "10",
+            "-retries", "1",
+        ],
+        outdir,
+        1800,
+        log_fn,
+        cancel_flag,
+        job_id,
+    )
+
+    counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+
+    # Parse JSON output for counts
+    if os.path.exists(nuclei_json):
+        import json as _json
+        try:
+            with open(nuclei_json, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        entry = _json.loads(line)
+                        sev = entry.get("info", {}).get("severity", "info").lower()
+                        if sev in counts:
+                            counts[sev] += 1
+                    except Exception:
+                        pass
+        except Exception as exc:
+            log_fn(f"[vuln_nuclei] Failed to parse nuclei.json: {exc}", "WARNING")
+    elif os.path.exists(nuclei_file):
+        # Parse text output: lines contain [severity]
+        for line in _read_lines(nuclei_file):
+            m = re.search(r"\[(critical|high|medium|low|info)\]", line, re.I)
+            if m:
+                sev = m.group(1).lower()
+                if sev in counts:
+                    counts[sev] += 1
+
+    log_fn(
+        f"[vuln_nuclei] Findings - critical:{counts['critical']} high:{counts['high']} "
+        f"medium:{counts['medium']} low:{counts['low']}",
+        "INFO",
+    )
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# Step: vuln_scan_nikto
+# ---------------------------------------------------------------------------
+
+
+async def run_vuln_nikto(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    httpx_file = os.path.join(outdir, "httpx.txt")
+    nikto_dir = os.path.join(outdir, "nikto")
+    os.makedirs(nikto_dir, exist_ok=True)
+
+    if not _tool("nikto"):
+        log_fn("[vuln_nikto] nikto not found, skipping", "WARNING")
+        return {"nikto_findings": 0}
+
+    live_hosts = _read_lines(httpx_file) if os.path.exists(httpx_file) else [f"https://{target}"]
+    urls = []
+    for line in live_hosts:
+        url = line.split()[0] if line.split() else line
+        if url.startswith("http"):
+            urls.append(url)
+
+    total_findings = 0
+
+    for url in urls[:10]:  # cap at 10
+        if cancel_flag.get(job_id):
+            break
+        safe_name = re.sub(r"[^\w.-]", "_", url.replace("://", "_"))
+        out_file = os.path.join(nikto_dir, f"{safe_name}.txt")
+
+        rc, stdout, _ = await run_tool(
+            ["nikto", "-h", url, "-o", out_file, "-Format", "txt", "-nointeractive"],
+            nikto_dir,
+            600,
+            log_fn,
+            cancel_flag,
+            job_id,
+        )
+
+        if os.path.exists(out_file):
+            findings = [l for l in _read_lines(out_file) if l.startswith("+ ")]
+            total_findings += len(findings)
+            log_fn(f"[vuln_nikto] {url}: {len(findings)} findings", "INFO")
+
+    log_fn(f"[vuln_nikto] Total nikto findings: {total_findings}", "INFO")
+    return {"nikto_findings": total_findings}
+
+
+# ---------------------------------------------------------------------------
+# Main pipeline runner
+# ---------------------------------------------------------------------------
+
+STEP_FUNCTIONS = {
+    "subdomain_enum": run_subdomain_enum,
+    "dns_probe": run_dns_probe,
+    "http_probe": run_http_probe,
+    "screenshot": run_screenshot,
+    "web_discovery": run_web_discovery,
+    "vuln_scan_nuclei": run_vuln_nuclei,
+    "vuln_scan_nikto": run_vuln_nikto,
+}
+
+
+async def run_pipeline(
+    job: Any,
+    pause_event: asyncio.Event,
+    cancel_flag: dict,
+    broadcast_fn: Callable,
+) -> None:
+    """
+    Execute the recon pipeline for a job.
+    Respects pause_event and cancel_flag throughout.
+    """
+    from config import settings
+
+    target = job.target
+    outdir = os.path.join(settings.DATA_DIR, target)
+    os.makedirs(outdir, exist_ok=True)
+
+    requested_steps: list[str] = job.config.get("steps", PIPELINE_STEPS)
+    options: dict = job.config.get("options", {})
+
+    # Filter to valid steps in canonical order
+    steps_to_run = [s for s in PIPELINE_STEPS if s in requested_steps]
+
+    # Pre-calculate cumulative progress weights
+    total_weight = sum(STEP_WEIGHTS.get(s, 10) for s in steps_to_run)
+    if total_weight == 0:
+        total_weight = 1
+
+    completed_weight = 0
+
+    def job_log(message: str, level: str = "INFO") -> None:
+        entry = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "level": level,
+            "message": message,
+        }
+        job.logs.append(entry)
+        # Keep last 500 log entries in memory
+        if len(job.logs) > 500:
+            job.logs = job.logs[-500:]
+        log_level = getattr(logging, level.upper(), logging.INFO)
+        logger.log(log_level, "[job:%s] %s", job.id, message)
+
+    job_log(f"Pipeline started for target: {target}", "INFO")
+
+    for step_name in steps_to_run:
+        # Check cancel
+        if cancel_flag.get(job.id):
+            job_log(f"Pipeline cancelled before step: {step_name}", "INFO")
+            job.status = "cancelled"
+            await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+            return
+
+        # Check/wait for pause
+        if not pause_event.is_set():
+            job_log(f"Pipeline paused before step: {step_name}", "INFO")
+            job.status = "paused"
+            await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+            await pause_event.wait()
+            if cancel_flag.get(job.id):
+                job.status = "cancelled"
+                await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+                return
+            job.status = "running"
+
+        # Update progress
+        step_weight = STEP_WEIGHTS.get(step_name, 10)
+        step_progress_start = int(completed_weight / total_weight * 100)
+        job.progress = step_progress_start
+        job.current_step = step_name
+        await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+
+        job_log(f"Starting step: {step_name}", "INFO")
+
+        step_fn = STEP_FUNCTIONS.get(step_name)
+        if step_fn is None:
+            job_log(f"Unknown step: {step_name}, skipping", "WARNING")
+            completed_weight += step_weight
+            continue
+
+        try:
+            result = await step_fn(
+                target=target,
+                outdir=outdir,
+                options=options,
+                log_fn=job_log,
+                cancel_flag=cancel_flag,
+                job_id=job.id,
+            )
+            job.results.update(result)
+            job_log(f"Step {step_name} completed: {result}", "INFO")
+        except Exception as exc:
+            job_log(f"Step {step_name} failed: {exc}", "ERROR")
+            logger.exception("Step %s failed for job %s", step_name, job.id)
+            # Continue with next step rather than aborting the whole pipeline
+
+        completed_weight += step_weight
+        job.progress = min(int(completed_weight / total_weight * 100), 99)
+        await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+
+    job_log("Pipeline completed", "INFO")
+    job.progress = 100
+    job.current_step = "done"
+
+
+def _job_dict(job: Any) -> dict:
+    from dataclasses import asdict
+    try:
+        return asdict(job)
+    except Exception:
+        return {}

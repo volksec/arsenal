@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
-  List, Cloud
+  List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
+  LogOut, User, Wifi, WifiOff, ChevronRight
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
+import { api } from './lib/api.js'
 
+// Existing offline modules
 import Dashboard from './components/Dashboard.jsx'
 import Targets from './components/Targets.jsx'
 import Findings from './components/Findings.jsx'
@@ -18,22 +21,96 @@ import ReportTemplates from './components/ReportTemplates.jsx'
 import Wordlists from './components/Wordlists.jsx'
 import SyncModal from './components/SyncModal.jsx'
 
-const NAV = [
-  { id: 'dashboard',  label: 'Dashboard',   icon: LayoutDashboard },
-  { id: 'targets',    label: 'Targets',     icon: Target },
-  { id: 'findings',   label: 'Findings',    icon: Bug },
-  { id: 'checklists', label: 'Checklists',  icon: ListChecks },
-  { id: 'payloads',   label: 'Payloads',    icon: Zap },
-  { id: 'wordlists',  label: 'Wordlists',   icon: List },
-  { id: 'tools',      label: 'Tools',       icon: Wrench },
-  { id: 'recon',      label: 'Recon',       icon: Terminal },
-  { id: 'reports',    label: 'Reports',     icon: FileText }
+// Backend-powered modules
+import LoginPage from './components/LoginPage.jsx'
+import AutoRecon from './components/AutoRecon.jsx'
+import JobReport from './components/JobReport.jsx'
+import SystemMonitor from './components/SystemMonitor.jsx'
+import LogsView from './components/LogsView.jsx'
+import MonitorsView from './components/MonitorsView.jsx'
+import UserManagement from './components/UserManagement.jsx'
+import BackendSettings from './components/BackendSettings.jsx'
+
+const NAV_OFFLINE = [
+  { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
+  { id: 'targets',    label: 'Targets',    icon: Target },
+  { id: 'findings',   label: 'Findings',   icon: Bug },
+  { id: 'checklists', label: 'Checklists', icon: ListChecks },
+  { id: 'payloads',   label: 'Payloads',   icon: Zap },
+  { id: 'wordlists',  label: 'Wordlists',  icon: List },
+  { id: 'tools',      label: 'Tools',      icon: Wrench },
+  { id: 'recon',      label: 'Recon',      icon: Terminal },
+  { id: 'reports',    label: 'Reports',    icon: FileText },
 ]
+
+const NAV_BACKEND = [
+  { id: 'autorecon', label: 'Auto Recon', icon: Crosshair },
+  { id: 'system',    label: 'System',     icon: Activity },
+  { id: 'blogs',     label: 'Logs',       icon: ScrollText },
+  { id: 'monitors',  label: 'Monitors',   icon: Radio },
+  { id: 'users',     label: 'Users',      icon: Users, adminOnly: true },
+  { id: 'bsettings', label: 'Settings',   icon: Settings },
+]
+
+function storedUser() {
+  try { return JSON.parse(localStorage.getItem('pa::auth::user') || 'null') } catch { return null }
+}
 
 export default function App() {
   const [view, setView] = useLocalStorage('pa::view', 'dashboard')
   const [showSync, setShowSync] = useState(false)
 
+  // Backend state
+  const [backendUser, setBackendUser] = useState(storedUser)
+  const [backendOnline, setBackendOnline] = useState(false)
+  const [backendChecking, setBackendChecking] = useState(true)
+  const [showLogin, setShowLogin] = useState(false)
+  const [jobReportTarget, setJobReportTarget] = useState(null)
+  const [liveLog, setLiveLog] = useState([])
+
+  // ── Backend connection check ─────────────────────────────────────────────
+  const checkBackend = useCallback(async () => {
+    setBackendChecking(true)
+    try {
+      if (backendUser && api.getToken()) {
+        await api.me()
+      } else {
+        // Try unauthenticated ping on system stats
+        const base = typeof window !== 'undefined' && window.location.port === '5173'
+          ? 'http://localhost:5000' : ''
+        await fetch(`${base}/api/system/stats`, { signal: AbortSignal.timeout(2000) })
+      }
+      setBackendOnline(true)
+    } catch {
+      setBackendOnline(false)
+    } finally {
+      setBackendChecking(false)
+    }
+  }, [backendUser])
+
+  useEffect(() => {
+    checkBackend()
+    // Recheck every 30s
+    const t = setInterval(checkBackend, 30000)
+    return () => clearInterval(t)
+  }, [checkBackend])
+
+  // ── Auth handlers ────────────────────────────────────────────────────────
+  function handleLogin(user) {
+    setBackendUser(user)
+    setBackendOnline(true)
+    setShowLogin(false)
+    if (!NAV_OFFLINE.find(n => n.id === view)) setView('dashboard')
+  }
+
+  function handleLogout() {
+    api.clearToken()
+    localStorage.removeItem('pa::auth::user')
+    setBackendUser(null)
+    if (NAV_BACKEND.find(n => n.id === view)) setView('dashboard')
+  }
+
+  // ── Offline data handlers ────────────────────────────────────────────────
   function handleExport() {
     const dump = exportAllData()
     const ts = new Date().toISOString().replace(/[:.]/g, '-')
@@ -48,13 +125,8 @@ export default function App() {
       try {
         const parsed = JSON.parse(String(ev.target?.result || '{}'))
         const ok = importAllData(parsed)
-        if (ok) {
-          alert('Backup importado. A página será recarregada.')
-          window.location.reload()
-        }
-      } catch (err) {
-        alert('Arquivo inválido: ' + err.message)
-      }
+        if (ok) { alert('Backup importado. A página será recarregada.'); window.location.reload() }
+      } catch (err) { alert('Arquivo inválido: ' + err.message) }
     }
     reader.readAsText(file)
     e.target.value = ''
@@ -67,10 +139,35 @@ export default function App() {
     }
   }
 
+  // ── Nav item renderer ────────────────────────────────────────────────────
+  function NavBtn({ item, accent = false }) {
+    const Icon = item.icon
+    const active = view === item.id
+    return (
+      <button
+        key={item.id}
+        onClick={() => setView(item.id)}
+        className={
+          'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ' +
+          (active
+            ? (accent
+              ? 'bg-cyber-accent2/10 text-cyber-accent2 border border-cyber-accent2/30 shadow-inner'
+              : 'bg-cyber-accent/10 text-cyber-accent border border-cyber-accent/30 shadow-inner')
+            : 'text-slate-400 hover:bg-cyber-card hover:text-slate-200 border border-transparent')
+        }
+      >
+        <Icon size={16} />
+        <span className="font-medium">{item.label}</span>
+      </button>
+    )
+  }
+
+  // ── Main render ──────────────────────────────────────────────────────────
   return (
     <div className="flex h-screen overflow-hidden">
-      {/* Sidebar */}
+      {/* ── Sidebar ── */}
       <aside className="w-64 shrink-0 bg-cyber-panel border-r border-cyber-border flex flex-col">
+        {/* Logo */}
         <div className="px-5 py-5 border-b border-cyber-border">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyber-accent to-cyber-accent2 flex items-center justify-center shadow-lg">
@@ -78,35 +175,58 @@ export default function App() {
             </div>
             <div>
               <div className="font-semibold text-slate-100 tracking-tight">PentestArsenal</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.1 · bug bounty kit</div>
+              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.2 · bug bounty kit</div>
             </div>
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV.map((item) => {
-            const Icon = item.icon
-            const active = view === item.id
-            return (
-              <button
-                key={item.id}
-                onClick={() => setView(item.id)}
-                className={
-                  'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ' +
-                  (active
-                    ? 'bg-cyber-accent/10 text-cyber-accent border border-cyber-accent/30 shadow-inner'
-                    : 'text-slate-400 hover:bg-cyber-card hover:text-slate-200 border border-transparent')
-                }
-              >
-                <Icon size={16} />
-                <span className="font-medium">{item.label}</span>
+        {/* Navigation */}
+        <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
+          {/* Offline modules */}
+          <div className="text-[10px] uppercase tracking-widest text-slate-600 px-2 pb-1.5 pt-1">Local</div>
+          {NAV_OFFLINE.map((item) => <NavBtn key={item.id} item={item} />)}
+
+          {/* Backend modules */}
+          <div className="pt-3 pb-1.5">
+            <div className="flex items-center gap-1.5 px-2">
+              <div className={`w-1.5 h-1.5 rounded-full ${
+                backendChecking ? 'bg-yellow-500 animate-pulse' :
+                backendOnline   ? 'bg-green-500' : 'bg-slate-600'
+              }`} />
+              <div className="text-[10px] uppercase tracking-widest text-slate-600">Backend</div>
+              {backendOnline && backendUser && (
+                <span className="ml-auto text-[10px] text-slate-500 truncate max-w-[80px]">{backendUser.username}</span>
+              )}
+            </div>
+          </div>
+
+          {backendOnline && backendUser ? (
+            NAV_BACKEND
+              .filter(item => !item.adminOnly || backendUser.role === 'admin')
+              .map((item) => <NavBtn key={item.id} item={item} accent />)
+          ) : backendOnline && !backendUser ? (
+            <button
+              onClick={() => setShowLogin(true)}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs text-cyber-accent2 border border-cyber-accent2/20 hover:bg-cyber-accent2/5 transition-colors"
+            >
+              <User size={14} /> Login no Backend
+            </button>
+          ) : (
+            <div className="px-2 py-2 rounded-md border border-cyber-border bg-cyber-card/30">
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
+                <WifiOff size={12} /> Offline
+              </div>
+              <p className="text-[10px] text-slate-600 mb-2">Execute <code className="text-slate-500">backend/main.py</code></p>
+              <button onClick={checkBackend} className="text-[10px] text-cyber-accent hover:underline">
+                Tentar reconectar
               </button>
-            )
-          })}
+            </div>
+          )}
         </nav>
 
-        <div className="px-3 py-3 border-t border-cyber-border space-y-2">
-          <div className="text-[10px] uppercase tracking-widest text-slate-500 px-2 mb-1">Dados locais</div>
+        {/* Bottom section */}
+        <div className="px-3 py-3 border-t border-cyber-border space-y-1">
+          <div className="text-[10px] uppercase tracking-widest text-slate-600 px-2 mb-1.5">Dados locais</div>
           <button onClick={handleExport} className="btn-ghost w-full text-xs justify-start">
             <Download size={14} /> Exportar backup (JSON)
           </button>
@@ -116,24 +236,31 @@ export default function App() {
           </label>
           <button
             onClick={() => setShowSync(true)}
-            className="btn-ghost w-full text-xs justify-start text-cyber-accent/80 hover:text-cyber-accent hover:bg-cyber-accent/5"
+            className="btn-ghost w-full text-xs justify-start text-cyber-accent/70 hover:text-cyber-accent hover:bg-cyber-accent/5"
           >
             <Cloud size={14} /> Sync — Supabase
           </button>
-          <button onClick={handleClear} className="btn-ghost w-full text-xs justify-start text-red-400 hover:bg-red-500/10">
+          <button onClick={handleClear} className="btn-ghost w-full text-xs justify-start text-red-400/70 hover:text-red-400 hover:bg-red-500/10">
             <Trash2 size={14} /> Limpar tudo
           </button>
+
+          {backendUser && (
+            <button onClick={handleLogout} className="btn-ghost w-full text-xs justify-start text-slate-400 hover:text-slate-200">
+              <LogOut size={14} /> Logout ({backendUser.username})
+            </button>
+          )}
         </div>
 
-        <div className="px-4 py-3 border-t border-cyber-border text-[10px] text-slate-500 flex items-center gap-1">
+        <div className="px-4 py-3 border-t border-cyber-border text-[10px] text-slate-600 flex items-center gap-1">
           <Github size={12} />
           <span>For authorized testing only</span>
         </div>
       </aside>
 
-      {/* Main */}
+      {/* ── Main content ── */}
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-7xl mx-auto px-6 py-6 fade-in" key={view}>
+          {/* Offline modules */}
           {view === 'dashboard'  && <Dashboard onNavigate={setView} />}
           {view === 'targets'    && <Targets />}
           {view === 'findings'   && <Findings />}
@@ -143,10 +270,83 @@ export default function App() {
           {view === 'tools'      && <Tools />}
           {view === 'recon'      && <ReconCommands />}
           {view === 'reports'    && <ReportTemplates />}
+
+          {/* Backend modules — require backend online */}
+          {view === 'autorecon' && (
+            backendUser
+              ? <AutoRecon
+                  user={backendUser}
+                  onViewReport={(target) => { setJobReportTarget(target); setView('jobreport') }}
+                />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
+          {view === 'jobreport' && (
+            backendUser
+              ? <JobReport
+                  target={jobReportTarget}
+                  onBack={() => setView('autorecon')}
+                />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
+          {view === 'system' && (
+            backendOnline
+              ? <SystemMonitor />
+              : <BackendGate onLogin={backendOnline ? undefined : checkBackend} />
+          )}
+          {view === 'blogs' && (
+            backendUser
+              ? <LogsView liveLog={liveLog} />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
+          {view === 'monitors' && (
+            backendUser
+              ? <MonitorsView />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
+          {view === 'users' && backendUser?.role === 'admin' && (
+            <UserManagement currentUser={backendUser} />
+          )}
+          {view === 'bsettings' && (
+            backendUser
+              ? <BackendSettings />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
         </div>
       </main>
 
+      {/* Modals */}
       {showSync && <SyncModal onClose={() => setShowSync(false)} />}
+      {showLogin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="relative w-full max-w-md">
+            <button
+              onClick={() => setShowLogin(false)}
+              className="absolute top-4 right-4 btn-ghost p-1 z-10"
+            >✕</button>
+            <LoginPage onLogin={handleLogin} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BackendGate({ onLogin }) {
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[300px] gap-4 text-center">
+      <WifiOff size={40} className="text-slate-600" />
+      <div>
+        <div className="text-slate-300 font-medium mb-1">Backend necessário</div>
+        <p className="text-sm text-slate-500">
+          Esta funcionalidade requer o backend Python em execução.<br />
+          Execute <code className="text-cyber-accent bg-cyber-card px-1.5 py-0.5 rounded text-xs">python backend/main.py</code> para ativar.
+        </p>
+      </div>
+      {onLogin && (
+        <button onClick={onLogin} className="btn-primary text-sm">
+          <User size={14} /> Login no Backend
+        </button>
+      )}
     </div>
   )
 }
