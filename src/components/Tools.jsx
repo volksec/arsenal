@@ -1,0 +1,56 @@
+import { useState } from 'react'
+import { Wrench } from 'lucide-react'
+import PageHeader from './PageHeader.jsx'
+import CvssCalculator from './tools/CvssCalculator.jsx'
+import EncoderTool from './tools/EncoderTool.jsx'
+import JwtDecoder from './tools/JwtDecoder.jsx'
+import HashTool from './tools/HashTool.jsx'
+import HeaderAnalyzer from './tools/HeaderAnalyzer.jsx'
+import UuidGenerator from './tools/UuidGenerator.jsx'
+
+const TABS = [
+  { id: 'cvss',   label: 'CVSS 3.1' },
+  { id: 'enc',    label: 'Encoder/Decoder' },
+  { id: 'jwt',    label: 'JWT Decoder' },
+  { id: 'hash',   label: 'Hash Generator' },
+  { id: 'headers',label: 'Security Headers' },
+  { id: 'uuid',   label: 'UUID / Random' }
+]
+
+export default function Tools() {
+  const [tab, setTab] = useState('cvss')
+
+  return (
+    <>
+      <PageHeader
+        icon={Wrench}
+        title="Ferramentas"
+        subtitle="Utilitários do dia-a-dia: CVSS, encoders, JWT, hashes, headers"
+      />
+
+      <div className="card p-2 mb-4 inline-flex flex-wrap gap-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={
+              'px-3 py-1.5 text-xs font-medium rounded-md transition-colors ' +
+              (tab === t.id
+                ? 'bg-cyber-accent text-cyber-bg'
+                : 'text-slate-300 hover:bg-cyber-panel')
+            }
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'cvss'    && <CvssCalculator />}
+      {tab === 'enc'     && <EncoderTool />}
+      {tab === 'jwt'     && <JwtDecoder />}
+      {tab === 'hash'    && <HashTool />}
+      {tab === 'headers' && <HeaderAnalyzer />}
+      {tab === 'uuid'    && <UuidGenerator />}
+    </>
+  )
+}
