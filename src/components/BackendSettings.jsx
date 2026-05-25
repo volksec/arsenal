@@ -1,9 +1,39 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Settings, Loader2, Check, AlertTriangle, Save,
-  Cpu, Trash2, Lock, Info,
+  Cpu, Trash2, Lock, Info, Target, Share2,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
+
+const BASE_URL =
+  typeof window !== 'undefined' && window.location.port === '5173'
+    ? 'http://localhost:5000'
+    : '';
+
+async function rawPut(path, body) {
+  const token = localStorage.getItem('pa::auth::token');
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+async function rawGet(path) {
+  const token = localStorage.getItem('pa::auth::token');
+  const res = await fetch(`${BASE_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  return data;
+}
 
 function Section({ icon: Icon, title, children, onSave, saving }) {
   return (
@@ -85,6 +115,25 @@ export default function BackendSettings() {
   const [cleanup,     setCleanup]     = useState({});
   const [https,       setHttps]       = useState({});
 
+  // Bug Programs section
+  const [bugPrograms, setBugPrograms] = useState({
+    HACKERONE_USERNAME: '',
+    HACKERONE_API_TOKEN: '',
+    BUGCROWD_EMAIL: '',
+    BUGCROWD_API_TOKEN: '',
+  });
+
+  // Integrations section
+  const [integrations, setIntegrations] = useState({
+    NOTION_API_KEY: '',
+    NOTION_DATABASE_ID: '',
+    JIRA_URL: '',
+    JIRA_EMAIL: '',
+    JIRA_API_TOKEN: '',
+    JIRA_PROJECT_KEY: '',
+    SLACK_WEBHOOK_URL: '',
+  });
+
   const fetchSettings = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -111,6 +160,30 @@ export default function BackendSettings() {
         https_key:     data.https_key     ?? '',
         ...(data.https || {}),
       });
+      // Load bug programs config (separate endpoint)
+      try {
+        const bpData = await rawGet('/api/programs/config');
+        setBugPrograms({
+          HACKERONE_USERNAME:  bpData.HACKERONE_USERNAME  ?? '',
+          HACKERONE_API_TOKEN: bpData.HACKERONE_API_TOKEN ?? '',
+          BUGCROWD_EMAIL:      bpData.BUGCROWD_EMAIL      ?? '',
+          BUGCROWD_API_TOKEN:  bpData.BUGCROWD_API_TOKEN  ?? '',
+        });
+      } catch (_) { /* not yet configured */ }
+
+      // Load integrations config (separate endpoint)
+      try {
+        const igData = await rawGet('/api/integrations/config');
+        setIntegrations({
+          NOTION_API_KEY:     igData.NOTION_API_KEY     ?? '',
+          NOTION_DATABASE_ID: igData.NOTION_DATABASE_ID ?? '',
+          JIRA_URL:           igData.JIRA_URL           ?? '',
+          JIRA_EMAIL:         igData.JIRA_EMAIL         ?? '',
+          JIRA_API_TOKEN:     igData.JIRA_API_TOKEN     ?? '',
+          JIRA_PROJECT_KEY:   igData.JIRA_PROJECT_KEY   ?? '',
+          SLACK_WEBHOOK_URL:  igData.SLACK_WEBHOOK_URL  ?? '',
+        });
+      } catch (_) { /* not yet configured */ }
     } catch (err) {
       setError(err.message || 'Failed to load settings.');
     } finally {
@@ -138,6 +211,23 @@ export default function BackendSettings() {
       setSavingSection('');
     }
   }
+
+  async function saveSectionRaw(key, payload, endpoint) {
+    setSavingSection(key);
+    setError('');
+    try {
+      await rawPut(endpoint, payload);
+      flash('Settings saved.');
+      await fetchSettings();
+    } catch (err) {
+      setError(err.message || 'Failed to save settings.');
+    } finally {
+      setSavingSection('');
+    }
+  }
+
+  function setBP(k, v) { setBugPrograms((p) => ({ ...p, [k]: v })); }
+  function setIG(k, v) { setIntegrations((p) => ({ ...p, [k]: v })); }
 
   function setC(k, v) { setConcurrency((p) => ({ ...p, [k]: v })); }
   function setK(k, v) { setCleanup((p) => ({ ...p, [k]: v })); }
@@ -306,7 +396,142 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 4. Info */}
+      {/* 4. Bug Programs */}
+      <Section
+        icon={Target}
+        title="Bug Programs"
+        onSave={() => saveSectionRaw('bugprograms', bugPrograms, '/api/programs/config')}
+        saving={savingSection === 'bugprograms'}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="HackerOne Username" hint="Seu handle/username HackerOne">
+            <input
+              className="input w-full"
+              type="text"
+              value={bugPrograms.HACKERONE_USERNAME}
+              onChange={(e) => setBP('HACKERONE_USERNAME', e.target.value)}
+              placeholder="h1_username"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="HackerOne API Token" hint="API token gerado em HackerOne Settings">
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={bugPrograms.HACKERONE_API_TOKEN}
+              onChange={(e) => setBP('HACKERONE_API_TOKEN', e.target.value)}
+              placeholder="••••••••••••••••"
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Bugcrowd Email" hint="E-mail da conta Bugcrowd">
+            <input
+              className="input w-full"
+              type="text"
+              value={bugPrograms.BUGCROWD_EMAIL}
+              onChange={(e) => setBP('BUGCROWD_EMAIL', e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Bugcrowd API Token" hint="API token gerado em Bugcrowd Settings">
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={bugPrograms.BUGCROWD_API_TOKEN}
+              onChange={(e) => setBP('BUGCROWD_API_TOKEN', e.target.value)}
+              placeholder="••••••••••••••••"
+              autoComplete="new-password"
+            />
+          </Field>
+        </div>
+      </Section>
+
+      {/* 5. Integrations */}
+      <Section
+        icon={Share2}
+        title="Integrações"
+        onSave={() => saveSectionRaw('integrations', integrations, '/api/integrations/config')}
+        saving={savingSection === 'integrations'}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Notion API Key" hint="Token de integração interna do Notion">
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={integrations.NOTION_API_KEY}
+              onChange={(e) => setIG('NOTION_API_KEY', e.target.value)}
+              placeholder="secret_••••••••"
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Notion Database ID" hint="ID do database Notion (32 chars hex)">
+            <input
+              className="input w-full font-mono"
+              type="text"
+              value={integrations.NOTION_DATABASE_ID}
+              onChange={(e) => setIG('NOTION_DATABASE_ID', e.target.value)}
+              placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Jira URL" hint="URL base da instância Jira">
+            <input
+              className="input w-full"
+              type="text"
+              value={integrations.JIRA_URL}
+              onChange={(e) => setIG('JIRA_URL', e.target.value)}
+              placeholder="https://yourcompany.atlassian.net"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Jira Email" hint="E-mail da conta Jira">
+            <input
+              className="input w-full"
+              type="text"
+              value={integrations.JIRA_EMAIL}
+              onChange={(e) => setIG('JIRA_EMAIL', e.target.value)}
+              placeholder="you@company.com"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Jira API Token" hint="Token gerado em id.atlassian.com">
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={integrations.JIRA_API_TOKEN}
+              onChange={(e) => setIG('JIRA_API_TOKEN', e.target.value)}
+              placeholder="••••••••••••••••"
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Jira Project Key" hint="Chave do projeto Jira (ex: PENTEST)">
+            <input
+              className="input w-full font-mono"
+              type="text"
+              value={integrations.JIRA_PROJECT_KEY}
+              onChange={(e) => setIG('JIRA_PROJECT_KEY', e.target.value)}
+              placeholder="PENTEST"
+              autoComplete="off"
+            />
+          </Field>
+          <Field
+            label="Slack Webhook URL"
+            hint="URL do Incoming Webhook do Slack"
+          >
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={integrations.SLACK_WEBHOOK_URL}
+              onChange={(e) => setIG('SLACK_WEBHOOK_URL', e.target.value)}
+              placeholder="https://hooks.slack.com/services/T.../B.../..."
+              autoComplete="new-password"
+            />
+          </Field>
+        </div>
+      </Section>
+
+      {/* 6. System Info */}
       <Section icon={Info} title="System Information">
         {settings ? (
           <div>

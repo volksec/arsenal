@@ -1,9 +1,10 @@
 import { useEffect, useState, useCallback } from 'react'
 import {
   ExternalLink, Copy, CheckCheck, ChevronDown, ChevronUp,
-  Loader2, AlertTriangle, Shield, Calendar, RefreshCw, X
+  Loader2, AlertTriangle, Shield, Calendar, RefreshCw, X, Bug
 } from 'lucide-react'
 import { fetchCVE } from '../lib/nistApi.js'
+import { fetchEPSS, fetchCISAKEV, isCISAKEV } from '../lib/epssApi.js'
 import { copyToClipboard } from '../lib/utils.js'
 
 // ── Severity styling map ──────────────────────────────────────────────────────
@@ -40,6 +41,15 @@ function fmtDate(iso) {
   }
 }
 
+// ── EPSS badge styling ────────────────────────────────────────────────────────
+
+function epssStyle(epss) {
+  if (epss > 0.5)  return 'bg-red-700/20 text-red-400 border border-red-700/40'
+  if (epss > 0.10) return 'bg-orange-700/20 text-orange-400 border border-orange-700/40'
+  if (epss > 0.01) return 'bg-yellow-700/20 text-yellow-300 border border-yellow-700/40'
+  return 'bg-slate-700/30 text-slate-400 border border-slate-600/40'
+}
+
 // ── CopyButton (inline) ────────────────────────────────────────────────────────
 
 function CopyBtn({ text, className = '' }) {
@@ -67,6 +77,11 @@ export default function NistCard({ cveId, onClose }) {
   const [state, setState] = useState({ loading: true, data: null, error: null })
   const [showAllRefs, setShowAllRefs] = useState(false)
 
+  // EPSS + CISA KEV state
+  const [epssData, setEpssData]   = useState(null)   // { epss, percentile } | null
+  const [epssLoading, setEpssLoading] = useState(false)
+  const [kevData, setKevData]     = useState(null)   // full KEV catalog | null
+
   const load = useCallback(async (id) => {
     if (!id) return
     setState({ loading: true, data: null, error: null })
@@ -78,10 +93,25 @@ export default function NistCard({ cveId, onClose }) {
     }
   }, [])
 
+  const loadEpssKev = useCallback(async (id) => {
+    if (!id) return
+    setEpssData(null)
+    setKevData(null)
+    setEpssLoading(true)
+    const [epssResult, kevResult] = await Promise.allSettled([
+      fetchEPSS(id),
+      fetchCISAKEV(),
+    ])
+    setEpssLoading(false)
+    if (epssResult.status === 'fulfilled') setEpssData(epssResult.value)
+    if (kevResult.status === 'fulfilled')  setKevData(kevResult.value)
+  }, [])
+
   useEffect(() => {
     load(cveId)
+    loadEpssKev(cveId)
     setShowAllRefs(false)
-  }, [cveId, load])
+  }, [cveId, load, loadEpssKev])
 
   const { loading, data, error } = state
 
@@ -152,7 +182,38 @@ export default function NistCard({ cveId, onClose }) {
                 {data.status}
               </span>
             )}
+
+            {/* EPSS badge */}
+            {epssLoading && (
+              <Loader2 size={11} className="animate-spin text-slate-500" />
+            )}
+            {!epssLoading && epssData !== null && (
+              <span
+                className={'badge text-xs ' + epssStyle(epssData.epss)}
+                title="Probabilidade de exploração nos próximos 30 dias (FIRST.org)"
+              >
+                EPSS: {(epssData.epss * 100).toFixed(2)}%
+              </span>
+            )}
+
+            {/* CISA KEV badge */}
+            {kevData !== null && isCISAKEV(kevData, data.id) && (
+              <span
+                className="badge text-xs bg-red-700/20 text-red-400 border border-red-700/40"
+                title="Listado na CISA Known Exploited Vulnerabilities Catalog"
+              >
+                ⚠ CISA KEV
+              </span>
+            )}
           </div>
+
+          {/* EPSS percentile sub-line */}
+          {!epssLoading && epssData !== null && (
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              Percentil: {(epssData.percentile * 100).toFixed(0)}º
+            </div>
+          )}
+
           <div className="flex items-center gap-4 mt-1 text-xs text-slate-500">
             <span className="flex items-center gap-1">
               <Calendar size={10} />
@@ -261,8 +322,8 @@ export default function NistCard({ cveId, onClose }) {
           </div>
         )}
 
-        {/* ── Footer link ── */}
-        <div className="pt-1 border-t border-cyber-border/50">
+        {/* ── Footer links ── */}
+        <div className="pt-1 border-t border-cyber-border/50 flex items-center flex-wrap gap-1">
           <a
             href={`https://nvd.nist.gov/vuln/detail/${data.id}`}
             target="_blank"
@@ -270,6 +331,15 @@ export default function NistCard({ cveId, onClose }) {
             className="btn-ghost text-xs gap-1.5 text-cyber-accent/70 hover:text-cyber-accent px-2 py-1"
           >
             <ExternalLink size={12} /> Ver no NIST NVD
+          </a>
+          <a
+            href={`https://www.exploit-db.com/search?cve=${data.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-ghost text-xs gap-1.5 text-orange-400/70 hover:text-orange-400 px-2 py-1"
+            title="Buscar exploits no Exploit-DB"
+          >
+            <Bug size={12} /> ExploitDB
           </a>
         </div>
       </div>

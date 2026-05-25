@@ -45,6 +45,11 @@ from config import settings
 from jobs import Job, broadcast_job_update, job_manager, job_to_dict, set_broadcast_fn
 from monitor import monitor_manager
 from system_monitor import get_stats
+from ai_assistant import ai_router
+from bug_programs import programs_router
+from integrations import integrations_router
+from ocr_service import ocr_router
+from pdf_export import pdf_router
 from persona import SUPPORTED_COUNTRIES, generate_personas
 from tools_check import check_tools, try_install
 
@@ -768,6 +773,11 @@ async def api_generate_personas(
 
 
 app.include_router(personas_router)
+app.include_router(ai_router)
+app.include_router(pdf_router)
+app.include_router(ocr_router)
+app.include_router(integrations_router)
+app.include_router(programs_router)
 
 # ---------------------------------------------------------------------------
 # /ws WebSocket endpoint

@@ -9,3 +9,11 @@ psutil>=5.9.8
 aiofiles>=23.2.1
 apscheduler>=3.10.4
 aiohttp>=3.9.0
+
+# PDF export (server-side)
+weasyprint>=62.0
+markdown>=3.7
+
+# OCR
+pytesseract>=0.3.13
+Pillow>=11.0.0

@@ -41,6 +41,25 @@ class Settings(BaseSettings):
         "http://localhost:4173",
     ]
 
+    # AI Assistant
+    ANTHROPIC_API_KEY: str = ""
+    AI_MODEL: str = "claude-haiku-4-5-20251001"
+
+    # Integrations
+    NOTION_API_KEY: str = ""
+    NOTION_DATABASE_ID: str = ""
+    JIRA_URL: str = ""
+    JIRA_EMAIL: str = ""
+    JIRA_API_TOKEN: str = ""
+    JIRA_PROJECT_KEY: str = ""
+    SLACK_WEBHOOK_URL: str = ""
+
+    # Bug Programs
+    HACKERONE_USERNAME: str = ""
+    HACKERONE_API_TOKEN: str = ""
+    BUGCROWD_EMAIL: str = ""
+    BUGCROWD_API_TOKEN: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @field_validator("MAX_TOOL_WORKERS", mode="before")

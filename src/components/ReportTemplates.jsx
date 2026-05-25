@@ -1,5 +1,5 @@
-import { useMemo, useState, useRef } from 'react'
-import { FileText, Download, Eye, Code, Printer } from 'lucide-react'
+import { useMemo, useState, useRef, useEffect } from 'react'
+import { FileText, Download, Eye, Code, Printer, FileDown } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import PageHeader from './PageHeader.jsx'
@@ -67,11 +67,26 @@ export default function ReportTemplates() {
   const [activeId, setActiveId] = useLocalStorage('pa::reports::active', REPORT_TEMPLATES[0].id)
   const [valuesByTpl, setValuesByTpl] = useLocalStorage('pa::reports::values', {})
   const [previewMode, setPreviewMode] = useState('rendered')
+  const [pdfServerAvailable, setPdfServerAvailable] = useState(false)
+  const [pdfServerLoading, setPdfServerLoading] = useState(false)
 
   const tpl = REPORT_TEMPLATES.find((t) => t.id === activeId) || REPORT_TEMPLATES[0]
   const vars = useMemo(() => extractVars(tpl.template), [tpl])
   const values = valuesByTpl[tpl.id] || {}
   const rendered = renderTemplate(tpl.template, values)
+
+  // Check server-side PDF availability on mount
+  useEffect(() => {
+    const port = window.location.port
+    const base = port === '5173' ? 'http://localhost:5000' : ''
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 2000)
+    fetch(`${base}/api/pdf/status`, { signal: controller.signal })
+      .then(r => r.json())
+      .then(data => { if (data.available) setPdfServerAvailable(true) })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer))
+  }, [])
 
   function setVal(k, v) {
     setValuesByTpl({ ...valuesByTpl, [tpl.id]: { ...values, [k]: v } })
@@ -91,6 +106,41 @@ export default function ReportTemplates() {
     printReport(tpl.title, rendered)
   }
 
+  async function exportPdfServer() {
+    const port = window.location.port
+    const base = port === '5173' ? 'http://localhost:5000' : ''
+    const token = localStorage.getItem('pa::auth::token')
+    setPdfServerLoading(true)
+    try {
+      const res = await fetch(`${base}/api/pdf/report`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ title: tpl.title, markdown: rendered }),
+      })
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`
+        try { const j = await res.json(); detail = j.detail || detail } catch {}
+        throw new Error(detail)
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${tpl.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-report.pdf`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert('Erro ao gerar PDF: ' + (err.message || String(err)))
+    } finally {
+      setPdfServerLoading(false)
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -102,6 +152,20 @@ export default function ReportTemplates() {
             <button onClick={clearAll} className="btn-ghost text-xs">Limpar valores</button>
             <button onClick={downloadMd} className="btn-ghost text-xs"><Download size={13} /> Baixar .md</button>
             <button onClick={exportPdf} className="btn-primary text-xs"><Printer size={13} /> Exportar PDF</button>
+            {pdfServerAvailable && (
+              <button
+                onClick={exportPdfServer}
+                disabled={pdfServerLoading}
+                className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60"
+              >
+                {pdfServerLoading ? (
+                  <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <FileDown size={13} />
+                )}
+                PDF (servidor)
+              </button>
+            )}
           </>
         }
       />

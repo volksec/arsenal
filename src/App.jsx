@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -31,6 +31,8 @@ import LogsView from './components/LogsView.jsx'
 import MonitorsView from './components/MonitorsView.jsx'
 import UserManagement from './components/UserManagement.jsx'
 import BackendSettings from './components/BackendSettings.jsx'
+import AIAssistant from './components/AIAssistant.jsx'
+import BugPrograms from './components/BugPrograms.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -46,12 +48,13 @@ const NAV_OFFLINE = [
 ]
 
 const NAV_BACKEND = [
-  { id: 'autorecon', label: 'Auto Recon', icon: Crosshair },
-  { id: 'system',    label: 'System',     icon: Activity },
-  { id: 'blogs',     label: 'Logs',       icon: ScrollText },
-  { id: 'monitors',  label: 'Monitors',   icon: Radio },
-  { id: 'users',     label: 'Users',      icon: Users, adminOnly: true },
-  { id: 'bsettings', label: 'Settings',   icon: Settings },
+  { id: 'autorecon',   label: 'Auto Recon',   icon: Crosshair },
+  { id: 'programs',    label: 'Bug Programs', icon: Trophy },
+  { id: 'system',      label: 'System',       icon: Activity },
+  { id: 'blogs',       label: 'Logs',         icon: ScrollText },
+  { id: 'monitors',    label: 'Monitors',     icon: Radio },
+  { id: 'users',       label: 'Users',        icon: Users, adminOnly: true },
+  { id: 'bsettings',   label: 'Settings',     icon: Settings },
 ]
 
 function storedUser() {
@@ -69,6 +72,7 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false)
   const [jobReportTarget, setJobReportTarget] = useState(null)
   const [liveLog, setLiveLog] = useState([])
+  const [showAI, setShowAI] = useState(false)
 
   // ── Backend connection check ─────────────────────────────────────────────
   const checkBackend = useCallback(async () => {
@@ -275,6 +279,11 @@ export default function App() {
           {view === 'personas'   && <Personas />}
 
           {/* Backend modules — require backend online */}
+          {view === 'programs' && (
+            backendUser
+              ? <BugPrograms />
+              : <BackendGate onLogin={() => setShowLogin(true)} />
+          )}
           {view === 'autorecon' && (
             backendUser
               ? <AutoRecon
@@ -316,6 +325,25 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* AI Assistant floating button (only when backend user logged in) */}
+      {backendUser && (
+        <>
+          <button
+            onClick={() => setShowAI(v => !v)}
+            title="AI Assistant"
+            className={
+              'fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full shadow-lg flex items-center justify-center transition-all ' +
+              (showAI
+                ? 'bg-cyber-accent2 text-cyber-bg scale-95'
+                : 'bg-cyber-accent text-cyber-bg hover:scale-110')
+            }
+          >
+            <Sparkles size={20} />
+          </button>
+          <AIAssistant isOpen={showAI} onClose={() => setShowAI(false)} />
+        </>
+      )}
 
       {/* Modals */}
       {showSync && <SyncModal onClose={() => setShowSync(false)} />}

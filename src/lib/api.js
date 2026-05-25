@@ -208,6 +208,93 @@ async function updateSettings(data) {
   return request('PUT', '/api/settings', data);
 }
 
+// AI Assistant
+async function aiStatus() {
+  return request('GET', '/api/ai/status');
+}
+
+async function aiChat(messages, context = null) {
+  return request('POST', '/api/ai/chat', { messages, context });
+}
+
+// PDF export
+async function pdfStatus() {
+  return request('GET', '/api/pdf/status');
+}
+
+async function exportReportPDF(title, markdown) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const res = await fetch(`${base}/api/pdf/report`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ title, markdown }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res;
+}
+
+// OCR
+async function ocrStatus() {
+  return request('GET', '/api/ocr/status');
+}
+
+async function ocrExtract(image_b64, lang = 'por+eng') {
+  return request('POST', '/api/ocr/extract', { image_b64, lang });
+}
+
+// Integrations (Notion / Jira / Slack)
+async function integrationsStatus() {
+  return request('GET', '/api/integrations/status');
+}
+
+async function exportToNotion(data) {
+  return request('POST', '/api/integrations/notion/export', data);
+}
+
+async function exportToJira(data) {
+  return request('POST', '/api/integrations/jira/export', data);
+}
+
+async function exportToSlack(data) {
+  return request('POST', '/api/integrations/slack/export', data);
+}
+
+async function getIntegrationsConfig() {
+  return request('GET', '/api/integrations/config');
+}
+
+async function updateIntegrationsConfig(data) {
+  return request('PUT', '/api/integrations/config', data);
+}
+
+// Bug Programs (HackerOne / Bugcrowd)
+async function programsStatus() {
+  return request('GET', '/api/programs/status');
+}
+
+async function getHackerOnePrograms() {
+  return request('GET', '/api/programs/hackerone');
+}
+
+async function getBugcrowdPrograms() {
+  return request('GET', '/api/programs/bugcrowd');
+}
+
+async function getProgramsConfig() {
+  return request('GET', '/api/programs/config');
+}
+
+async function updateProgramsConfig(data) {
+  return request('PUT', '/api/programs/config', data);
+}
+
 export const api = {
   setToken,
   clearToken,
@@ -241,4 +328,21 @@ export const api = {
   deleteUser,
   getSettings,
   updateSettings,
+  aiStatus,
+  aiChat,
+  pdfStatus,
+  exportReportPDF,
+  ocrStatus,
+  ocrExtract,
+  integrationsStatus,
+  exportToNotion,
+  exportToJira,
+  exportToSlack,
+  getIntegrationsConfig,
+  updateIntegrationsConfig,
+  programsStatus,
+  getHackerOnePrograms,
+  getBugcrowdPrograms,
+  getProgramsConfig,
+  updateProgramsConfig,
 };

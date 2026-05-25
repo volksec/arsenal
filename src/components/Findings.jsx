@@ -3,7 +3,7 @@ import {
   Bug, Plus, Trash2, Edit3, X, Search, ExternalLink, Upload, Image,
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
-  AlertTriangle, CheckCheck
+  AlertTriangle, CheckCheck, ScanText, Copy, Check
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
@@ -713,6 +713,147 @@ function FindingRow({ finding: f, onEdit, onRemove }) {
   )
 }
 
+// ── OCR Section (used inside FindingModal evidence tab) ───────────────────────
+
+function OcrSection({ pocImages, onInsertText }) {
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [ocrResult, setOcrResult]         = useState(null)   // { text, char_count } | null
+  const [ocrLoading, setOcrLoading]       = useState(false)
+  const [ocrWarning, setOcrWarning]       = useState('')
+  const [copied, setCopied]               = useState(false)
+
+  const port = window.location.port
+  const base = port === '5173' ? 'http://localhost:5000' : ''
+
+  async function runOcr() {
+    setOcrWarning('')
+    setOcrResult(null)
+
+    // Check backend availability first (2s timeout)
+    try {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 2000)
+      const statusRes = await fetch(`${base}/api/ocr/status`, { signal: ctrl.signal })
+      clearTimeout(timer)
+      const statusData = await statusRes.json()
+      if (!statusData.available) {
+        setOcrWarning('Backend necessário para OCR')
+        return
+      }
+    } catch {
+      setOcrWarning('Backend necessário para OCR')
+      return
+    }
+
+    const token = localStorage.getItem('pa::auth::token')
+    const img = pocImages[selectedIndex]
+    if (!img) return
+
+    setOcrLoading(true)
+    try {
+      const res = await fetch(`${base}/api/ocr/extract`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ image_b64: img.dataUrl }),
+      })
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`
+        try { const j = await res.json(); detail = j.detail || detail } catch {}
+        setOcrWarning(`Erro OCR: ${detail}`)
+        return
+      }
+      const data = await res.json()
+      setOcrResult(data)
+    } catch (err) {
+      setOcrWarning(`Erro OCR: ${err.message || String(err)}`)
+    } finally {
+      setOcrLoading(false)
+    }
+  }
+
+  function copyText() {
+    if (!ocrResult?.text) return
+    navigator.clipboard.writeText(ocrResult.text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  return (
+    <div className="border border-cyber-border/40 rounded-md p-3 space-y-3 bg-cyber-panel/30">
+      <div>
+        <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 mb-0.5">
+          <ScanText size={12} className="text-cyber-accent" />
+          Extração OCR
+        </div>
+        <p className="text-[11px] text-slate-500">Extraia texto de screenshots automaticamente</p>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <select
+          className="input text-xs flex-1"
+          value={selectedIndex}
+          onChange={e => { setSelectedIndex(Number(e.target.value)); setOcrResult(null); setOcrWarning('') }}
+        >
+          {pocImages.map((img, i) => (
+            <option key={img.id} value={i}>{i + 1}. {img.name}</option>
+          ))}
+        </select>
+        <button
+          onClick={runOcr}
+          disabled={ocrLoading}
+          className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60 whitespace-nowrap"
+        >
+          {ocrLoading ? (
+            <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+          ) : (
+            <ScanText size={12} />
+          )}
+          Extrair texto (OCR)
+        </button>
+      </div>
+
+      {ocrWarning && (
+        <p className="text-xs text-yellow-400 flex items-center gap-1 bg-yellow-900/10 border border-yellow-700/20 rounded px-2 py-1">
+          <AlertTriangle size={10} /> {ocrWarning}
+        </p>
+      )}
+
+      {ocrResult && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-slate-500">{ocrResult.char_count} caracteres extraídos</span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={copyText}
+                className="btn-ghost p-1 text-xs flex items-center gap-1"
+                title="Copiar texto"
+              >
+                {copied ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
+                {copied ? 'Copiado' : 'Copiar'}
+              </button>
+              <button
+                onClick={() => onInsertText(ocrResult.text)}
+                className="btn-secondary text-xs px-2 py-1"
+              >
+                Inserir nas notas
+              </button>
+            </div>
+          </div>
+          <textarea
+            readOnly
+            value={ocrResult.text}
+            className="input min-h-[120px] font-mono text-xs resize-y bg-cyber-bg/60"
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
 function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
@@ -998,6 +1139,15 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                   onChange={v => upd({ pocImages: v })}
                 />
               </div>
+
+              {pocImages.length > 0 && (
+                <OcrSection
+                  pocImages={pocImages}
+                  onInsertText={text =>
+                    upd({ notes: (editing.notes || '') + '\n\n**OCR extraído:**\n' + text })
+                  }
+                />
+              )}
             </div>
           )}
 
