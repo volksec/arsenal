@@ -1,0 +1,265 @@
+import { useMemo } from 'react'
+import { BarChart2, Shield, Clock, TrendingUp, FolderOpen, AlertTriangle } from 'lucide-react'
+import PageHeader from './PageHeader.jsx'
+import { useLocalStorage } from '../hooks/useLocalStorage.js'
+
+const SEV_COLORS = {
+  critical: { bar: 'bg-red-500',    text: 'text-red-400',    label: 'Critical' },
+  high:     { bar: 'bg-orange-500', text: 'text-orange-400', label: 'High' },
+  medium:   { bar: 'bg-yellow-500', text: 'text-yellow-400', label: 'Medium' },
+  low:      { bar: 'bg-blue-500',   text: 'text-blue-400',   label: 'Low' },
+  info:     { bar: 'bg-slate-500',  text: 'text-slate-400',  label: 'Info' },
+}
+
+const STATUS_COLORS = {
+  open:          { bar: 'bg-red-500',    label: 'Open' },
+  triaging:      { bar: 'bg-orange-500', label: 'Triaging' },
+  confirmed:     { bar: 'bg-yellow-500', label: 'Confirmed' },
+  reported:      { bar: 'bg-blue-500',   label: 'Reported' },
+  resolved:      { bar: 'bg-green-500',  label: 'Resolved' },
+  false_positive:{ bar: 'bg-slate-500',  label: 'False Positive' },
+  duplicate:     { bar: 'bg-purple-500', label: 'Duplicate' },
+}
+
+function MetricCard({ icon: Icon, label, value, sub, color = 'text-cyber-accent' }) {
+  return (
+    <div className="card p-4 space-y-1">
+      <div className="flex items-center gap-2">
+        <Icon className={`w-4 h-4 ${color}`} />
+        <span className="text-xs text-slate-500 uppercase tracking-wider">{label}</span>
+      </div>
+      <div className="text-2xl font-semibold text-slate-100">{value}</div>
+      {sub && <div className="text-xs text-slate-500">{sub}</div>}
+    </div>
+  )
+}
+
+function BarRow({ label, value, total, colorClass, count }) {
+  const pct = total > 0 ? Math.round((value / total) * 100) : 0
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-xs text-slate-400 w-24 shrink-0 truncate">{label}</span>
+      <div className="flex-1 h-2 bg-cyber-panel rounded-full overflow-hidden">
+        <div className={`h-full ${colorClass} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="text-xs text-slate-400 w-10 text-right shrink-0">{count}</span>
+      <span className="text-xs text-slate-600 w-8 text-right shrink-0">{pct}%</span>
+    </div>
+  )
+}
+
+function monthKey(dateStr) {
+  if (!dateStr) return null
+  const d = new Date(dateStr)
+  if (isNaN(d)) return null
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function computeMTTR(findings) {
+  const resolved = findings.filter(f => f.status === 'resolved' && f.createdAt && f.updatedAt)
+  if (resolved.length === 0) return null
+  const total = resolved.reduce((acc, f) => {
+    const created = new Date(f.createdAt)
+    const updated = new Date(f.updatedAt)
+    return acc + Math.max(0, (updated - created) / 86400000)
+  }, 0)
+  return Math.round(total / resolved.length)
+}
+
+export default function ExecutiveDashboard({ activeProject = 'all' }) {
+  const [findings] = useLocalStorage('pa::findings', [])
+  const [projects] = useLocalStorage('pa::projects', [])
+
+  const filtered = useMemo(() =>
+    activeProject === 'all' ? findings : findings.filter(f => f.project_id === activeProject),
+    [findings, activeProject]
+  )
+
+  const total = filtered.length
+  const open = filtered.filter(f => ['open', 'triaging', 'confirmed', 'reported'].includes(f.status)).length
+  const resolved = filtered.filter(f => f.status === 'resolved').length
+  const critical = filtered.filter(f => f.severity === 'critical').length
+  const high = filtered.filter(f => f.severity === 'high').length
+  const mttr = useMemo(() => computeMTTR(filtered), [filtered])
+
+  const severityDist = useMemo(() => {
+    const counts = {}
+    for (const f of filtered) counts[f.severity || 'info'] = (counts[f.severity || 'info'] || 0) + 1
+    return Object.entries(SEV_COLORS).map(([sev, meta]) => ({
+      sev, ...meta, count: counts[sev] || 0,
+    })).filter(x => x.count > 0)
+  }, [filtered])
+
+  const statusDist = useMemo(() => {
+    const counts = {}
+    for (const f of filtered) counts[f.status || 'open'] = (counts[f.status || 'open'] || 0) + 1
+    return Object.entries(STATUS_COLORS).map(([st, meta]) => ({
+      st, ...meta, count: counts[st] || 0,
+    })).filter(x => x.count > 0)
+  }, [filtered])
+
+  // Monthly trend (last 6 months)
+  const trend = useMemo(() => {
+    const months = []
+    const now = new Date()
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
+    }
+    const counts = {}
+    for (const f of filtered) {
+      const k = monthKey(f.createdAt)
+      if (k) counts[k] = (counts[k] || 0) + 1
+    }
+    return months.map(m => ({ month: m.slice(5), count: counts[m] || 0 }))
+  }, [filtered])
+
+  const maxTrend = Math.max(...trend.map(t => t.count), 1)
+
+  // Per-project breakdown
+  const projectDist = useMemo(() => {
+    if (activeProject !== 'all') return []
+    const counts = {}
+    for (const f of findings) {
+      const pid = f.project_id || '__none__'
+      counts[pid] = (counts[pid] || 0) + 1
+    }
+    return Object.entries(counts).map(([pid, count]) => {
+      const proj = projects.find(p => p.id === pid)
+      return { pid, name: proj?.name || (pid === '__none__' ? 'Sem projeto' : pid), count, color: proj?.color || 'bg-slate-500' }
+    }).sort((a, b) => b.count - a.count).slice(0, 6)
+  }, [findings, projects, activeProject])
+
+  // Top vulnerability types
+  const topVulns = useMemo(() => {
+    const counts = {}
+    for (const f of filtered) {
+      if (!f.title) continue
+      const key = f.title.slice(0, 40)
+      counts[key] = (counts[key] || 0) + 1
+    }
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5)
+  }, [filtered])
+
+  const riskScore = useMemo(() => {
+    const weights = { critical: 10, high: 5, medium: 2, low: 1, info: 0 }
+    return filtered.filter(f => ['open', 'triaging', 'confirmed'].includes(f.status))
+      .reduce((acc, f) => acc + (weights[f.severity] || 0), 0)
+  }, [filtered])
+
+  return (
+    <>
+      <PageHeader
+        icon={BarChart2}
+        title="Executive Dashboard"
+        subtitle="Métricas agregadas de risco, MTTR e distribuição de vulnerabilidades"
+      />
+
+      {total === 0 && (
+        <div className="text-center py-20 text-slate-600">
+          <BarChart2 className="w-12 h-12 mx-auto mb-3 opacity-20" />
+          <p className="text-sm">Sem findings para exibir. Crie findings primeiro.</p>
+        </div>
+      )}
+
+      {total > 0 && (
+        <div className="space-y-5">
+          {/* Top metrics */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <MetricCard icon={Shield} label="Risk Score" value={riskScore} sub="pontos (críticos × 10, altos × 5)" color="text-red-400" />
+            <MetricCard icon={AlertTriangle} label="Críticos / Altos" value={`${critical} / ${high}`} sub={`de ${total} findings`} color="text-orange-400" />
+            <MetricCard icon={TrendingUp} label="Open" value={open} sub={`${total - open} fechados`} color="text-yellow-400" />
+            <MetricCard
+              icon={Clock}
+              label="MTTR"
+              value={mttr !== null ? `${mttr}d` : '—'}
+              sub={mttr !== null ? `${resolved} resolvidos` : 'Nenhum finding resolvido'}
+              color="text-green-400"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Severity distribution */}
+            <div className="card p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <Shield className="w-4 h-4 text-cyber-accent" /> Distribuição por Severidade
+              </h3>
+              <div className="space-y-2.5">
+                {severityDist.map(({ sev, bar, label, count }) => (
+                  <BarRow key={sev} label={label} value={count} total={total} colorClass={bar} count={count} />
+                ))}
+              </div>
+            </div>
+
+            {/* Status distribution */}
+            <div className="card p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-cyber-accent" /> Distribuição por Status
+              </h3>
+              <div className="space-y-2.5">
+                {statusDist.map(({ st, bar, label, count }) => (
+                  <BarRow key={st} label={label} value={count} total={total} colorClass={bar} count={count} />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Monthly trend */}
+            <div className="card p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <BarChart2 className="w-4 h-4 text-cyber-accent" /> Trend — Findings por Mês (6 meses)
+              </h3>
+              <div className="flex items-end gap-2 h-24">
+                {trend.map(({ month, count }) => (
+                  <div key={month} className="flex-1 flex flex-col items-center gap-1">
+                    <span className="text-[9px] text-slate-500">{count || ''}</span>
+                    <div
+                      className="w-full bg-cyber-accent/70 rounded-t transition-all"
+                      style={{ height: `${count > 0 ? Math.max(8, (count / maxTrend) * 64) : 2}px` }}
+                    />
+                    <span className="text-[9px] text-slate-500">{month}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Top vulns */}
+            <div className="card p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-cyber-accent" /> Top Vulnerabilidades
+              </h3>
+              {topVulns.length === 0 ? (
+                <p className="text-xs text-slate-600">Sem dados.</p>
+              ) : (
+                <div className="space-y-2">
+                  {topVulns.map(([name, count], i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="text-xs text-slate-500 w-4 shrink-0">{i + 1}.</span>
+                      <span className="text-xs text-slate-300 flex-1 truncate">{name}</span>
+                      <span className="text-xs font-mono text-cyber-accent shrink-0">{count}×</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Per-project breakdown */}
+          {projectDist.length > 0 && (
+            <div className="card p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-cyber-accent" /> Findings por Projeto
+              </h3>
+              <div className="space-y-2.5">
+                {projectDist.map(({ pid, name, count, color }) => (
+                  <BarRow key={pid} label={name} value={count} total={total} colorClass={color} count={count} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
