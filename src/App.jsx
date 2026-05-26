@@ -70,6 +70,7 @@ export default function App() {
   const [showSync, setShowSync] = useState(false)
   const [activeProject, setActiveProject] = useLocalStorage('pa::active_project', 'all')
   const [projects] = useLocalStorage('pa::projects', [])
+  const [findings] = useLocalStorage('pa::findings', [])
 
   // Backend state
   const [backendUser, setBackendUser] = useState(storedUser)
@@ -372,7 +373,13 @@ export default function App() {
           >
             <Sparkles size={20} />
           </button>
-          <AIAssistant isOpen={showAI} onClose={() => setShowAI(false)} />
+          <AIAssistant
+            isOpen={showAI}
+            onClose={() => setShowAI(false)}
+            activeProject={activeProject}
+            projects={projects}
+            findings={findings}
+          />
         </>
       )}
 

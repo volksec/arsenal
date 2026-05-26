@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   Bot, X, Send, Loader2, Sparkles, AlertCircle,
-  ChevronRight, Settings, Check, Eye, EyeOff, RefreshCw, Trash2, ExternalLink,
+  ChevronRight, Settings, Check, Eye, EyeOff, RefreshCw, Trash2, ExternalLink, FolderOpen,
 } from 'lucide-react'
 import { api } from '../lib/api.js'
 
@@ -396,8 +396,11 @@ function SettingsPanel({ onClose, onSaved }) {
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
-export default function AIAssistant({ isOpen, onClose, context }) {
-  const [messages, setMessages]       = useState([])
+export default function AIAssistant({ isOpen, onClose, context, activeProject = 'all', projects = [], findings = [] }) {
+  const storageKey = `pa::ai::chat::${activeProject}`
+  const [messages, setMessages]       = useState(() => {
+    try { return JSON.parse(localStorage.getItem(storageKey) || '[]') } catch { return [] }
+  })
   const [input, setInput]             = useState('')
   const [loading, setLoading]         = useState(false)
   const [status, setStatus]           = useState(null)
@@ -405,11 +408,47 @@ export default function AIAssistant({ isOpen, onClose, context }) {
   const [activeCtx, setActiveCtx]     = useState(context ?? null)
   const [error, setError]             = useState(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [useFindings, setUseFindings]   = useState(false)
 
   const messagesEndRef = useRef(null)
   const textareaRef    = useRef(null)
 
+  const projectFindings = useMemo(() =>
+    activeProject === 'all' ? findings : findings.filter(f => f.project_id === activeProject),
+    [findings, activeProject]
+  )
+
+  const projectName = useMemo(() => {
+    if (activeProject === 'all') return 'Todos os Projetos'
+    return projects.find(p => p.id === activeProject)?.name || activeProject
+  }, [projects, activeProject])
+
+  const findingsContext = useMemo(() => {
+    if (!useFindings || projectFindings.length === 0) return null
+    const sevOrder = ['critical', 'high', 'medium', 'low', 'info']
+    const sorted = [...projectFindings].sort((a, b) =>
+      sevOrder.indexOf(a.severity || 'info') - sevOrder.indexOf(b.severity || 'info')
+    )
+    const lines = sorted.slice(0, 20).map(f =>
+      `- [${(f.severity || 'info').toUpperCase()}] ${f.title}${f.description ? `: ${f.description.slice(0, 100)}` : ''}`
+    )
+    return `Projeto: ${projectName}\nFindings (${projectFindings.length}):\n${lines.join('\n')}`
+  }, [useFindings, projectFindings, projectName])
+
   useEffect(() => { setActiveCtx(context ?? null) }, [context])
+
+  // Persist messages to localStorage per project
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(messages.slice(-30))) } catch {}
+  }, [messages, storageKey])
+
+  // Load messages when project changes
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey) || '[]')
+      setMessages(stored)
+    } catch { setMessages([]) }
+  }, [storageKey])
 
   const checkStatus = useCallback(() => {
     setStatusError(null)
@@ -446,14 +485,15 @@ export default function AIAssistant({ isOpen, onClose, context }) {
     setMessages(nextMessages)
     setLoading(true)
     try {
-      const data = await api.aiChat(nextMessages, activeCtx || null)
-      setMessages(prev => [...prev, { role: 'assistant', content: data.reply }].slice(-20))
+      const ctx = findingsContext || activeCtx || null
+      const data = await api.aiChat(nextMessages, ctx)
+      setMessages(prev => [...prev, { role: 'assistant', content: data.reply }].slice(-30))
     } catch (err) {
       setError(err.message || 'Erro ao comunicar com o assistente.')
     } finally {
       setLoading(false)
     }
-  }, [input, loading, messages, activeCtx])
+  }, [input, loading, messages, activeCtx, findingsContext])
 
   function handleKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
@@ -544,9 +584,24 @@ export default function AIAssistant({ isOpen, onClose, context }) {
 
               {status && isAvailable && (
                 <>
-                  {/* Context chip */}
-                  {activeCtx && (
-                    <div className="flex items-center gap-1.5 px-4 pt-3 shrink-0">
+                  {/* Project findings context toggle + context chip */}
+                  <div className="flex items-center gap-2 px-4 pt-3 shrink-0 flex-wrap">
+                    {projectFindings.length > 0 && (
+                      <button
+                        onClick={() => setUseFindings(v => !v)}
+                        className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded-full border transition-colors ${
+                          useFindings
+                            ? 'border-cyber-accent/40 bg-cyber-accent/10 text-cyber-accent'
+                            : 'border-cyber-border text-slate-500 hover:border-slate-500 hover:text-slate-300'
+                        }`}
+                        title="Incluir findings do projeto como contexto"
+                      >
+                        <FolderOpen size={10} />
+                        {projectFindings.length} findings ({projectName})
+                        {useFindings && <Check size={9} className="ml-0.5" />}
+                      </button>
+                    )}
+                    {activeCtx && (
                       <span className="chip text-xs text-cyber-accent border-cyber-accent/20 max-w-full flex items-center gap-1">
                         <Bot size={10} className="shrink-0" />
                         <span className="truncate">Contexto: {activeCtx}</span>
@@ -554,8 +609,8 @@ export default function AIAssistant({ isOpen, onClose, context }) {
                           <X size={9} />
                         </button>
                       </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Messages */}
                   <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
@@ -646,7 +701,14 @@ export default function AIAssistant({ isOpen, onClose, context }) {
                     </div>
                     <div className="flex items-center justify-between mt-1.5">
                       {messages.length > 0 ? (
-                        <button onClick={() => { setMessages([]); setError(null) }} className="text-[10px] text-slate-600 hover:text-slate-400 transition-colors">
+                        <button
+                          onClick={() => {
+                            setMessages([])
+                            setError(null)
+                            try { localStorage.removeItem(storageKey) } catch {}
+                          }}
+                          className="text-[10px] text-slate-600 hover:text-slate-400 transition-colors"
+                        >
                           Limpar conversa
                         </button>
                       ) : <span />}
