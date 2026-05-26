@@ -660,9 +660,10 @@ function ImportModal({ onClose, onImport }) {
 
 // ── Main Findings component ───────────────────────────────────────────────────
 
-export default function Findings() {
+export default function Findings({ activeProject = 'all' }) {
   const [findings, setFindings]         = useLocalStorage('pa::findings', [])
   const [targets]                        = useLocalStorage('pa::targets', [])
+  const [projects]                       = useLocalStorage('pa::projects', [])
   const [query, setQuery]               = useState('')
   const [severityFilter, setSeverityFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -672,9 +673,14 @@ export default function Findings() {
   const [triaging, setTriaging]         = useState(false)
   const [triageError, setTriageError]   = useState('')
 
+  const activeProjectObj = useMemo(() =>
+    projects.find(p => p.id === activeProject) || null
+  , [projects, activeProject])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return findings.filter(f => {
+      if (activeProject !== 'all' && f.project_id !== activeProject) return false
       if (severityFilter !== 'all' && f.severity !== severityFilter) return false
       if (statusFilter   !== 'all' && f.status   !== statusFilter)   return false
       if (scopeFilter    !== 'all' && f.scope     !== scopeFilter)    return false
@@ -692,10 +698,10 @@ export default function Findings() {
       if (sb !== sa) return sb - sa
       return (b.updatedAt || '').localeCompare(a.updatedAt || '')
     })
-  }, [findings, query, severityFilter, statusFilter, scopeFilter])
+  }, [findings, query, severityFilter, statusFilter, scopeFilter, activeProject])
 
   function startNew() {
-    setEditing({ ...emptyForm })
+    setEditing({ ...emptyForm, project_id: activeProject !== 'all' ? activeProject : '' })
   }
 
   function save() {
@@ -708,7 +714,14 @@ export default function Findings() {
         f.id === editing.id ? { ...editing, targetName, updatedAt: now } : f
       ))
     } else {
-      const item = { ...editing, id: uid('fnd'), targetName, createdAt: now, updatedAt: now }
+      const item = {
+        ...editing,
+        id: uid('fnd'),
+        targetName,
+        createdAt: now,
+        updatedAt: now,
+        project_id: editing.project_id || (activeProject !== 'all' ? activeProject : ''),
+      }
       setFindings(prev => [item, ...prev])
     }
     setEditing(null)
@@ -721,11 +734,13 @@ export default function Findings() {
 
   function handleImport(newFindings) {
     const now = new Date().toISOString()
+    const projId = activeProject !== 'all' ? activeProject : ''
     const items = newFindings.map(f => ({
       ...f,
       id: uid('fnd'),
       createdAt: f.createdAt || now,
       updatedAt: now,
+      project_id: f.project_id || projId,
     }))
     setFindings(prev => [...items, ...prev])
   }
@@ -746,7 +761,10 @@ export default function Findings() {
       <PageHeader
         icon={Bug}
         title="Findings"
-        subtitle="Vulnerabilidades identificadas — suporte a CVE/CWE, NIST NVD, upload de evidências e contexto corporativo"
+        subtitle={activeProjectObj
+          ? `Projeto: ${activeProjectObj.name} — ${filtered.length} finding${filtered.length !== 1 ? 's' : ''}`
+          : "Vulnerabilidades identificadas — suporte a CVE/CWE, NIST NVD, upload de evidências e contexto corporativo"
+        }
         actions={
           <div className="flex items-center gap-2">
             <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5 text-sm">

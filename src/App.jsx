@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -21,6 +21,7 @@ import ReportTemplates from './components/ReportTemplates.jsx'
 import Wordlists from './components/Wordlists.jsx'
 import SyncModal from './components/SyncModal.jsx'
 import Personas from './components/Personas.jsx'
+import Projects from './components/Projects.jsx'
 
 // Backend-powered modules
 import LoginPage from './components/LoginPage.jsx'
@@ -37,6 +38,7 @@ import SysReptor from './components/SysReptor.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
+  { id: 'projects',   label: 'Projects',   icon: FolderOpen },
   { id: 'targets',    label: 'Targets',    icon: Target },
   { id: 'findings',   label: 'Findings',   icon: Bug },
   { id: 'checklists', label: 'Checklists', icon: ListChecks },
@@ -66,6 +68,8 @@ function storedUser() {
 export default function App() {
   const [view, setView] = useLocalStorage('pa::view', 'dashboard')
   const [showSync, setShowSync] = useState(false)
+  const [activeProject, setActiveProject] = useLocalStorage('pa::active_project', 'all')
+  const [projects] = useLocalStorage('pa::projects', [])
 
   // Backend state
   const [backendUser, setBackendUser] = useState(storedUser)
@@ -188,6 +192,25 @@ export default function App() {
           </div>
         </div>
 
+        {/* Active project indicator */}
+        {projects.length > 0 && (
+          <div className="px-3 py-2 border-b border-cyber-border bg-cyber-bg/30">
+            <div className="text-[10px] uppercase tracking-widest text-slate-600 mb-1">Projeto ativo</div>
+            <button
+              onClick={() => setView('projects')}
+              className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-cyber-accent transition-colors w-full text-left"
+            >
+              <div className={`w-2 h-2 rounded-full shrink-0 ${
+                activeProject === 'all' ? 'bg-slate-500' :
+                (projects.find(p => p.id === activeProject)?.color || 'bg-slate-500')
+              }`} />
+              <span className="truncate">
+                {activeProject === 'all' ? 'Todos' : (projects.find(p => p.id === activeProject)?.name || 'Desconhecido')}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Navigation */}
         <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
           {/* Offline modules */}
@@ -270,8 +293,9 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-6 py-6 fade-in" key={view}>
           {/* Offline modules */}
           {view === 'dashboard'  && <Dashboard onNavigate={setView} />}
+          {view === 'projects'   && <Projects activeProject={activeProject} onSelectProject={setActiveProject} />}
           {view === 'targets'    && <Targets />}
-          {view === 'findings'   && <Findings />}
+          {view === 'findings'   && <Findings activeProject={activeProject} />}
           {view === 'checklists' && <Checklists />}
           {view === 'payloads'   && <Payloads />}
           {view === 'wordlists'  && <Wordlists />}
