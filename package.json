@@ -13,6 +13,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "jszip": "^3.10.1",
     "lucide-react": "^0.460.0",
     "marked": "^18.0.4",
     "qrcode": "^1.5.4",
