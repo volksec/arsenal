@@ -1,4 +1,4 @@
-# PentestArsenal
+# PentestArsenal v3.0
 
 Workspace web profissional para **pentesters** e caçadores de **bug bounty**, construído em React + Vite + Tailwind. Funciona 100% no navegador (modo offline) com persistência em `localStorage` e, opcionalmente, com um backend Python para automação avançada.
 
@@ -6,26 +6,29 @@ Workspace web profissional para **pentesters** e caçadores de **bug bounty**, c
 
 - **Dashboard** — visão geral de alvos, findings, severidades e atalhos.
 - **Targets / Escopo** — cadastro de programas (HackerOne, Bugcrowd, etc.) com escopo in/out, status e notas.
-- **Findings** — tracker de vulnerabilidades com severidade, status, CVSS 3.1, CVE/CWE multi-tag, integração NIST NVD, upload de POC (base64), repro, impacto, remediação e notas privadas; filtros avançados; **import direto de Burp Suite XML, OWASP ZAP XML e Nessus CSV**.
+- **Findings** — tracker de vulnerabilidades com severidade, status, CVSS 3.1, CVE/CWE multi-tag, integração NIST NVD, upload de POC (base64), repro, impacto, remediação e notas privadas; filtros avançados; **import: Burp Suite XML, OWASP ZAP XML, Nessus CSV, OpenVAS XML, Semgrep/Trivy/Grype JSON**; **GitHub Issues automático** por finding.
 - **Checklists** — OWASP Top 10 (2021), OWASP API Security Top 10 (2023), Recon Checklist e Pre-Report QA, com progresso por alvo.
 - **Payloads** — biblioteca curada (XSS, SQLi, SSRF, LFI, CMDi, XXE, Open Redirect, SSTI, JWT, CSRF/CORS, miscelânea) com copy-to-clipboard.
 - **Wordlists** — 5 wordlists builtin (diretórios, parâmetros, extensões, subdomínios, paths de API REST) + CRUD para wordlists customizadas, download `.txt`.
-- **Tools** — calculadora **CVSS 3.0/3.1/4.0** (unificada, comparativo de score), **encoder/decoder** multi-formato, **JWT decoder**, **hash generator**, **security headers analyzer**, **UUID/token generator**, **gerador CPF/CNPJ em massa** com validador.
+- **Tools** — calculadora **CVSS 3.0/3.1/4.0** (unificada, comparativo de score), **encoder/decoder** multi-formato, **JWT decoder**, **hash generator**, **security headers analyzer**, **SSL/TLS analyzer**, **Scope Validator**, **ASN Lookup** (org, CIDRs, RDAP), **Nuclei template manager**, **UUID/token generator**, **gerador CPF/CNPJ em massa** com validador.
 - **Recon** — comandos parametrizáveis (subfinder, amass, httpx, nuclei, sqlmap, etc.) + grupos de **Google Dorks**, **Shodan Dorks** e **GitHub Dorks**; domínios Multi: Web, API, Mobile, Network, Infra, Hardware, LLM, Cloud.
 - **Reports** — templates Markdown (HackerOne, Bugcrowd, Pentest Executive, Burp Suite/OAST, Caido, Intigriti, Custom) com preview renderizado, edição manual do Markdown, variáveis editáveis, export PDF e **geração automática via IA**.
 - **Personas** — gerador de identidades fictícias (BR + 13 países) para ambientes de teste autorizados; campos completos (CPF, RG válidos para BR; IDs locais para outros países), export JSON.
 
 ## Módulos Backend (Python FastAPI)
 
-- **Auto Recon** — pipeline de 8 etapas (subfinder → dnsx → httpx → gowitness → ffuf → **nmap** → nuclei → nikto) com filas, pause/resume/cancel e live log via WebSocket.
-- **AI Assistant** — chat com Claude / ChatGPT / DeepSeek / **Ollama (local)** com contexto injetável; **geração automática de relatório** a partir dos findings.
+- **Auto Recon** — pipeline de 10 etapas (subfinder → dnsx → httpx → gowitness → ffuf → **nmap** → **subdomain takeover** → **JS secret finder** → nuclei → nikto) com filas, pause/resume/cancel e live log via WebSocket.
+- **AI Assistant** — chat com Claude / ChatGPT / DeepSeek / **Ollama (local)** com contexto injetável e **threads persistentes por projeto**; **geração automática de relatório** a partir dos findings; **triage automático** de severidade/CWE/CVE.
+- **Executive Dashboard** — Risk Score, MTTR, distribuição de severidades, tendência mensal, top vulnerabilidades.
+- **Attack Surface Map** — grafo D3.js interativo: alvo → subdomínios → hosts → findings.
+- **Timeline de Vulnerabilidades** — histórico visual de findings com filtros de severidade e status.
 - **OCR** — extração de texto de screenshots via pytesseract.
-- **PDF Server** — geração de PDF server-side via WeasyPrint com tema profissional.
-- **Integrações** — export de findings para Notion, Jira e Slack; **webhooks de notificação Discord/Telegram** ao concluir jobs ou detectar findings críticos.
+- **PDF/DOCX** — geração de relatório server-side: PDF via WeasyPrint, **Word (.docx) via python-docx** com tabela de severidades colorida.
+- **Integrações** — export para Notion, Jira, Slack; **GitHub Issues automático** por finding; **webhook genérico** com assinatura HMAC-SHA256; notificações Discord, Telegram e **Email SMTP**.
 - **Bug Programs** — proxy para APIs HackerOne e Bugcrowd.
 - **SysReptor** — integração bidirecional completa: import JSON/ZIP/pull, export JSON/ZIP/push, sync.
 - **System** — monitoramento de CPU, memória, disco, rede; checagem e auto-install de tools.
-- **Logs / Monitors / Users / Settings** — gestão operacional completa.
+- **Logs / Monitors / Users / Settings** — gestão operacional completa; **2FA TOTP**, **audit log imutável** (hash encadeado), **gerenciamento de sessões** (JTI revocation).
 
 ## Stack
 

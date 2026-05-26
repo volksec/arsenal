@@ -1,7 +1,7 @@
 {
   "name": "pentest-arsenal",
   "private": true,
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Professional toolkit for pentesters and bug bounty hunters",
   "type": "module",
   "scripts": {

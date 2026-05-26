@@ -90,14 +90,35 @@ export default function App() {
   // ── Backend connection check ─────────────────────────────────────────────
   const checkBackend = useCallback(async () => {
     setBackendChecking(true)
+    const base = typeof window !== 'undefined' && window.location.port === '5173'
+      ? 'http://localhost:5000' : ''
+
+    // Ping via public health endpoint (no auth required)
+    async function ping() {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 3000)
+      try {
+        const res = await fetch(`${base}/api/health`, { signal: ctrl.signal })
+        return res.ok
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
     try {
+      const alive = await ping()
+      if (!alive) { setBackendOnline(false); return }
+
+      // Backend is up — now verify token if we have a cached user
       if (backendUser && api.getToken()) {
-        await api.me()
-      } else {
-        // Try unauthenticated ping on system stats
-        const base = typeof window !== 'undefined' && window.location.port === '5173'
-          ? 'http://localhost:5000' : ''
-        await fetch(`${base}/api/system/stats`, { signal: AbortSignal.timeout(2000) })
+        try {
+          await api.me()
+        } catch {
+          // Token expired or revoked — clear stale user so login prompt appears
+          setBackendUser(null)
+          localStorage.removeItem('pa::auth::user')
+          api.clearToken()
+        }
       }
       setBackendOnline(true)
     } catch {
@@ -194,7 +215,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-semibold text-slate-100 tracking-tight">PentestArsenal</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">v1.2 · by VolkSec for Hackers</div>
+              <div className="text-[10px] uppercase tracking-widest text-slate-500">v3.0 · by VolkSec for Hackers</div>
             </div>
           </div>
         </div>
