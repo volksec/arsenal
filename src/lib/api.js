@@ -394,6 +394,19 @@ async function updateProgramsConfig(data) {
   return request('PUT', '/api/programs/config', data);
 }
 
+// Sessions
+async function getSessions() {
+  return request('GET', '/api/auth/sessions');
+}
+
+async function revokeSession(jti) {
+  return request('DELETE', `/api/auth/sessions/${encodeURIComponent(jti)}`);
+}
+
+async function revokeAllSessions() {
+  return request('DELETE', '/api/auth/sessions');
+}
+
 // Notifications
 async function getNotificationsConfig() {
   return request('GET', '/api/notifications/config');
@@ -527,6 +540,9 @@ export const api = {
   getBugcrowdPrograms,
   getProgramsConfig,
   updateProgramsConfig,
+  getSessions,
+  revokeSession,
+  revokeAllSessions,
   getNotificationsConfig,
   updateNotificationsConfig,
   testNotifications,

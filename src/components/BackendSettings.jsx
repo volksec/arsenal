@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Settings, Loader2, Check, AlertTriangle, Save,
-  Cpu, Trash2, Lock, Info, Target, Share2, Bell, ShieldCheck, ScrollText, RefreshCw,
+  Cpu, Trash2, Lock, Info, Target, Share2, Bell, ShieldCheck, ScrollText, RefreshCw, Monitor, LogOut,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api.js';
@@ -163,6 +163,10 @@ export default function BackendSettings() {
   const [totpCode, setTotpCode] = useState('');
   const [totpLoading, setTotpLoading] = useState(false);
   const [totpMsg, setTotpMsg] = useState('');
+
+  // Sessions
+  const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
 
   // Audit log
   const [auditEntries, setAuditEntries] = useState([]);
@@ -834,7 +838,90 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 8. Audit Log */}
+      {/* 8. Sessions */}
+      <Section icon={Monitor} title="Session Management">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button
+              className="btn-secondary text-sm flex items-center gap-1.5 py-1.5"
+              onClick={async () => {
+                setSessionsLoading(true);
+                try {
+                  const data = await api.getSessions();
+                  setSessions(data || []);
+                } catch (err) { setError(err.message); }
+                finally { setSessionsLoading(false); }
+              }}
+              disabled={sessionsLoading}
+            >
+              {sessionsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+              Load Sessions
+            </button>
+            {sessions.length > 0 && (
+              <button
+                className="btn-ghost text-sm py-1.5 text-red-400 hover:text-red-300"
+                onClick={async () => {
+                  if (!confirm('Revogar todas as sessões? Você será deslogado.')) return;
+                  try {
+                    await api.revokeAllSessions();
+                    setSessions([]);
+                    api.clearToken();
+                    window.location.reload();
+                  } catch (err) { setError(err.message); }
+                }}
+              >
+                <LogOut className="w-4 h-4 inline mr-1" />
+                Revoke All
+              </button>
+            )}
+          </div>
+
+          {sessions.length > 0 && (
+            <div className="border border-cyber-border/40 rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-cyber-panel/50">
+                  <tr>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Created</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Expires</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">IP</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">User Agent</th>
+                    <th className="px-3 py-1.5"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.map((s) => (
+                    <tr key={s.jti} className="border-t border-cyber-border/30 hover:bg-cyber-panel/20">
+                      <td className="px-3 py-1 font-mono text-slate-400">{new Date(s.created_at).toLocaleString()}</td>
+                      <td className="px-3 py-1 font-mono text-slate-500">{new Date(s.expires_at).toLocaleString()}</td>
+                      <td className="px-3 py-1 text-slate-400">{s.ip || '—'}</td>
+                      <td className="px-3 py-1 text-slate-500 max-w-xs truncate">{s.user_agent || '—'}</td>
+                      <td className="px-3 py-1 text-right">
+                        <button
+                          className="text-red-400 hover:text-red-300 text-xs py-0.5 px-1.5 rounded border border-red-500/30 hover:border-red-400/50"
+                          onClick={async () => {
+                            try {
+                              await api.revokeSession(s.jti);
+                              setSessions((prev) => prev.filter((x) => x.jti !== s.jti));
+                            } catch (err) { setError(err.message); }
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {sessions.length === 0 && !sessionsLoading && (
+            <p className="text-xs text-slate-600">Click "Load Sessions" to view active sessions.</p>
+          )}
+        </div>
+      </Section>
+
+      {/* 9. Audit Log */}
       <Section icon={ScrollText} title="Audit Log">
         <div className="space-y-3">
           <div className="flex items-center gap-2">
@@ -904,7 +991,7 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 9. System Info */}
+      {/* 10. System Info */}
       <Section icon={Info} title="System Information">
         {settings ? (
           <div>

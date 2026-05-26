@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -55,6 +56,123 @@ def _check_rate_limit(ip: str) -> None:
     _login_attempts[ip].append(now)
 # Optional variant — does not raise when header is absent (needed for query-param fallback)
 _oauth2_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+
+
+# ---------------------------------------------------------------------------
+# Password strength validation
+# ---------------------------------------------------------------------------
+
+_SPECIAL_CHARS = re.compile(r'[!@#$%^&*()\-_=+\[\]{};:\'",.<>?/\\|`~]')
+
+
+def validate_password_strength(password: str) -> None:
+    """Raise ValueError if password doesn't meet complexity requirements."""
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if not re.search(r'[A-Z]', password):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not re.search(r'\d', password):
+        raise ValueError("Password must contain at least one digit")
+    if not _SPECIAL_CHARS.search(password):
+        raise ValueError("Password must contain at least one special character")
+
+
+# ---------------------------------------------------------------------------
+# Session management — persist active JTIs to DATA_DIR/sessions.json
+# Revoked JTIs persist to DATA_DIR/sessions_blocklist.json
+# ---------------------------------------------------------------------------
+
+def _sessions_path() -> str:
+    return os.path.join(settings.DATA_DIR, "sessions.json")
+
+
+def _blocklist_path() -> str:
+    return os.path.join(settings.DATA_DIR, "sessions_blocklist.json")
+
+
+def _load_sessions() -> list[dict]:
+    p = _sessions_path()
+    if not os.path.exists(p):
+        return []
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _save_sessions(sessions: list[dict]) -> None:
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+    with open(_sessions_path(), "w", encoding="utf-8") as f:
+        json.dump(sessions, f, indent=2)
+
+
+def _load_blocklist() -> set[str]:
+    p = _blocklist_path()
+    if not os.path.exists(p):
+        return set()
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return set(json.load(f))
+    except Exception:
+        return set()
+
+
+def _save_blocklist(bl: set[str]) -> None:
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+    with open(_blocklist_path(), "w", encoding="utf-8") as f:
+        json.dump(list(bl), f)
+
+
+def register_session(jti: str, username: str, ip: str = "", user_agent: str = "") -> None:
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=settings.TOKEN_EXPIRE_MINUTES)
+    sessions = _load_sessions()
+    # Prune expired
+    sessions = [s for s in sessions if datetime.fromisoformat(s["expires_at"]) > now]
+    sessions.append({
+        "jti": jti,
+        "username": username,
+        "created_at": now.isoformat(),
+        "expires_at": expire.isoformat(),
+        "ip": ip,
+        "user_agent": user_agent,
+    })
+    _save_sessions(sessions)
+
+
+def revoke_session(jti: str) -> None:
+    bl = _load_blocklist()
+    bl.add(jti)
+    _save_blocklist(bl)
+    sessions = [s for s in _load_sessions() if s["jti"] != jti]
+    _save_sessions(sessions)
+
+
+def revoke_all_user_sessions(username: str) -> int:
+    sessions = _load_sessions()
+    bl = _load_blocklist()
+    to_revoke = [s["jti"] for s in sessions if s["username"] == username]
+    bl.update(to_revoke)
+    _save_blocklist(bl)
+    remaining = [s for s in sessions if s["username"] != username]
+    _save_sessions(remaining)
+    return len(to_revoke)
+
+
+def get_user_sessions(username: str) -> list[dict]:
+    now = datetime.now(timezone.utc)
+    bl = _load_blocklist()
+    return [
+        s for s in _load_sessions()
+        if s["username"] == username
+        and datetime.fromisoformat(s["expires_at"]) > now
+        and s["jti"] not in bl
+    ]
+
+
+def is_jti_revoked(jti: str) -> bool:
+    return jti in _load_blocklist()
 
 
 def _users_path() -> str:
@@ -173,8 +291,7 @@ def create_user(username: str, password: str, role: str = "user") -> UserInDB:
         raise ValueError(f"User '{username}' already exists")
     if role not in ("admin", "user"):
         raise ValueError("Role must be 'admin' or 'user'")
-    if len(password) < 8:
-        raise ValueError("Password must be at least 8 characters")
+    validate_password_strength(password)
 
     users = load_users()
     new_user: dict = {
@@ -212,13 +329,14 @@ def ensure_default_admin() -> None:
 
 
 def create_access_token(
-    data: dict, expires_delta: Optional[timedelta] = None
+    data: dict, expires_delta: Optional[timedelta] = None, jti: Optional[str] = None
 ) -> str:
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.TOKEN_EXPIRE_MINUTES)
     )
     to_encode["exp"] = expire
+    to_encode["jti"] = jti or str(uuid.uuid4())
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
@@ -250,6 +368,10 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> UserInDB:
     payload = decode_token(token)
     username: Optional[str] = payload.get("sub")
     if username is None:
+        raise credentials_exception
+
+    jti: Optional[str] = payload.get("jti")
+    if jti and is_jti_revoked(jti):
         raise credentials_exception
 
     user = get_user(username)
@@ -342,7 +464,10 @@ async def login(req: LoginRequest, request: Request):
         )
         return TotpRequiredResponse(requires_totp=True, partial_token=partial)
 
-    token = create_access_token({"sub": user.username})
+    jti = str(uuid.uuid4())
+    token = create_access_token({"sub": user.username}, jti=jti)
+    ua = request.headers.get("User-Agent", "")[:200]
+    register_session(jti, user.username, ip=client_ip, user_agent=ua)
     try:
         from audit_log import log_action
         log_action("auth.login", user.username, ip=client_ip)
@@ -383,7 +508,9 @@ async def totp_verify(req: TotpVerifyRequest):
     except ImportError:
         raise HTTPException(status_code=503, detail="pyotp not installed")
 
-    token = create_access_token({"sub": user.username})
+    jti = str(uuid.uuid4())
+    token = create_access_token({"sub": user.username}, jti=jti)
+    register_session(jti, user.username)
     try:
         from audit_log import log_action
         log_action("auth.login.totp", user.username)
@@ -521,6 +648,10 @@ async def update_user_endpoint(
             raise HTTPException(status_code=400, detail="Username already taken")
         target["username"] = req.username
     if req.password is not None:
+        try:
+            validate_password_strength(req.password)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         target["hashed_password"] = pwd_context.hash(req.password)
     if req.role is not None:
         if req.role not in ("admin", "user"):
@@ -556,5 +687,43 @@ async def delete_user_endpoint(
     try:
         from audit_log import log_action
         log_action("user.delete", current_user.username, target=target_user["username"] if target_user else user_id)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Session management endpoints
+# ---------------------------------------------------------------------------
+
+@auth_router.get("/sessions")
+async def list_sessions(current_user: UserInDB = Depends(get_current_user)) -> list[dict]:
+    """List all active sessions for the current user."""
+    return get_user_sessions(current_user.username)
+
+
+@auth_router.delete("/sessions/{jti}", status_code=204)
+async def revoke_session_endpoint(
+    jti: str,
+    current_user: UserInDB = Depends(get_current_user),
+) -> None:
+    """Revoke a specific session by JTI."""
+    sessions = get_user_sessions(current_user.username)
+    if not any(s["jti"] == jti for s in sessions):
+        raise HTTPException(status_code=404, detail="Session not found")
+    revoke_session(jti)
+    try:
+        from audit_log import log_action
+        log_action("auth.session.revoke", current_user.username, details={"jti": jti[:8]})
+    except Exception:
+        pass
+
+
+@auth_router.delete("/sessions", status_code=204)
+async def revoke_all_sessions(current_user: UserInDB = Depends(get_current_user)) -> None:
+    """Revoke all active sessions for the current user."""
+    count = revoke_all_user_sessions(current_user.username)
+    try:
+        from audit_log import log_action
+        log_action("auth.session.revoke_all", current_user.username, details={"count": count})
     except Exception:
         pass
