@@ -159,8 +159,8 @@ async def notion_export(
         ) as resp:
             body = await resp.json()
             if resp.status not in (200, 201):
-                detail = body.get("message", f"Notion API error {resp.status}")
-                raise HTTPException(status_code=resp.status, detail=detail)
+                logger.warning("Notion API error %s: %s", resp.status, body)
+                raise HTTPException(status_code=502, detail=f"Notion API error {resp.status}")
             return {"url": body.get("url", ""), "id": body.get("id", "")}
 
 
@@ -221,10 +221,8 @@ async def jira_export(
         ) as resp:
             body = await resp.json()
             if resp.status not in (200, 201):
-                errors = body.get("errors", {})
-                msg = body.get("errorMessages", [])
-                detail = str(errors or msg or f"Jira API error {resp.status}")
-                raise HTTPException(status_code=resp.status, detail=detail)
+                logger.warning("Jira API error %s: %s", resp.status, body)
+                raise HTTPException(status_code=502, detail=f"Jira API error {resp.status}")
             issue_key = body.get("key", "")
             issue_url = f"{jira_url}/browse/{issue_key}"
             return {"key": issue_key, "url": issue_url}
@@ -287,10 +285,8 @@ async def slack_export(
         async with session.post(webhook_url, json=payload) as resp:
             text = await resp.text()
             if resp.status != 200 or text.strip() != "ok":
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Slack webhook error {resp.status}: {text}",
-                )
+                logger.warning("Slack webhook error %s: %s", resp.status, text[:200])
+                raise HTTPException(status_code=502, detail=f"Slack webhook error {resp.status}")
     return {"ok": True}
 
 

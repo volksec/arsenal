@@ -117,8 +117,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 # ---------------------------------------------------------------------------
@@ -249,9 +249,9 @@ async def create_job(
     target = req.target.strip()
     if not target:
         raise HTTPException(status_code=400, detail="Target cannot be empty")
-    # Prevent path traversal — target becomes a filesystem directory name
-    if ".." in target or "/" in target or "\\" in target:
-        raise HTTPException(status_code=400, detail="Invalid target: must be a valid domain name")
+    # Whitelist: only valid domain/IP chars — prevents path traversal and shell injection
+    if not re.match(r"^[a-zA-Z0-9.\-]{1,253}$", target):
+        raise HTTPException(status_code=400, detail="Invalid target: only alphanumeric, dots and hyphens allowed")
 
     job = Job(
         id=f"job_{uuid.uuid4().hex[:8]}",
@@ -650,9 +650,13 @@ async def wordlist_info(
 
     p = pathlib.Path(path).resolve()
 
-    # Restrict reads to the wordlists directory — prevents arbitrary file disclosure
+    # Restrict reads to the wordlists directory.
+    # Use relative_to() — safer than string prefix comparison which can be
+    # tricked by paths like /data/wordlists-evil starting with /data/wordlists
     allowed = _WORDLISTS_DIR.resolve()
-    if not str(p).startswith(str(allowed)):
+    try:
+        p.relative_to(allowed)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Path must be inside the wordlists directory")
 
     if not p.exists():
@@ -680,7 +684,8 @@ async def wordlist_info(
             "size_bytes": size,
         }
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.warning("wordlist_info error: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to read wordlist file")
 
 
 _WORDLISTS_DIR = Path(settings.DATA_DIR) / "wordlists"

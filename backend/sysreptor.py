@@ -794,10 +794,23 @@ async def import_from_file(
         project_id = ""
         sr_findings: list[dict] = []
 
+        _ZIP_MAX_TOTAL_BYTES = 200 * 1024 * 1024  # 200 MB decompressed limit (zip bomb guard)
+        _ZIP_MAX_ENTRY_BYTES = 50 * 1024 * 1024   # 50 MB per entry
         try:
             with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                # Reject if sum of uncompressed sizes exceeds limit before extracting anything
+                total_uncompressed = sum(e.file_size for e in zf.infolist())
+                if total_uncompressed > _ZIP_MAX_TOTAL_BYTES:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"ZIP decompressed content exceeds {_ZIP_MAX_TOTAL_BYTES // (1024*1024)} MB limit",
+                    )
+
                 for entry in zf.infolist():
                     name = entry.filename
+                    if entry.file_size > _ZIP_MAX_ENTRY_BYTES:
+                        warnings.append(f"Skipped oversized entry: {name}")
+                        continue
 
                     # Path traversal guard
                     try:
@@ -1029,9 +1042,10 @@ async def export_push(
             ) as resp:
                 if resp.status >= 400:
                     body = await resp.text()
+                    logger.warning("SysReptor create project error %s: %s", resp.status, body[:500])
                     raise HTTPException(
-                        status_code=resp.status,
-                        detail=f"Failed to create SysReptor project: {body}",
+                        status_code=502,
+                        detail=f"SysReptor API error {resp.status}",
                     )
                 proj_data = await resp.json()
                 project_id = proj_data.get("id") or ""

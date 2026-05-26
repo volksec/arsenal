@@ -9,11 +9,12 @@ import json
 import logging
 import os
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import aiofiles
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -29,6 +30,29 @@ logger = logging.getLogger(__name__)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+# ---------------------------------------------------------------------------
+# Login rate limiter — max 10 attempts per IP per 15-minute window
+# ---------------------------------------------------------------------------
+
+_login_attempts: dict[str, list[datetime]] = defaultdict(list)
+_RATE_LIMIT_MAX = 10
+_RATE_LIMIT_WINDOW = timedelta(minutes=15)
+
+
+def _check_rate_limit(ip: str) -> None:
+    """Raise 429 if IP exceeded login attempt limit."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - _RATE_LIMIT_WINDOW
+    attempts = [t for t in _login_attempts[ip] if t > cutoff]
+    _login_attempts[ip] = attempts
+    if len(attempts) >= _RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts. Try again in 15 minutes.",
+            headers={"Retry-After": "900"},
+        )
+    _login_attempts[ip].append(now)
 # Optional variant — does not raise when header is absent (needed for query-param fallback)
 _oauth2_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
@@ -136,6 +160,8 @@ def create_user(username: str, password: str, role: str = "user") -> UserInDB:
         raise ValueError(f"User '{username}' already exists")
     if role not in ("admin", "user"):
         raise ValueError("Role must be 'admin' or 'user'")
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
 
     users = load_users()
     new_user: dict = {
@@ -266,7 +292,11 @@ users_router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 @auth_router.post("/login", response_model=TokenResponse)
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
+    client_ip = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or (
+        request.client.host if request.client else "unknown"
+    )
+    _check_rate_limit(client_ip)
     user = get_user(req.username)
     if not user or not user.active or not verify_password(req.password, user.hashed_password):
         raise HTTPException(

@@ -694,10 +694,17 @@ async def run_nmap(
 
     out_xml = os.path.join(nmap_dir, "scan.xml")
 
-    # -sV: service detection, -T4: aggressive timing, --open: only open ports
-    # -p: top 1000 ports (default), -oX: XML output, --script: vuln scripts
-    nmap_flags = options.get("nmap_flags", "-sV -T4 --open -p 80,443,8080,8443,22,21,25,3306,5432,6379,27017,9200,9300")
-    cmd = ["nmap"] + nmap_flags.split() + ["-oX", out_xml] + targets[:20]
+    # Build nmap command from allowlisted flags — never pass user-supplied strings directly
+    _NMAP_ALLOWED_FLAGS = {"-sV", "-T1", "-T2", "-T3", "-T4", "--open", "-Pn", "-n"}
+    _NMAP_ALLOWED_PREFIXES = ("-p",)
+
+    default_ports = "80,443,8080,8443,22,21,25,3306,5432,6379,27017,9200,9300"
+    port_spec = options.get("nmap_ports", default_ports)
+    # Validate port spec: only digits and commas
+    if not re.match(r"^[\d,\-]+$", str(port_spec)):
+        port_spec = default_ports
+
+    cmd = ["nmap", "-sV", "-T4", "--open", "-p", port_spec, "-oX", out_xml] + targets[:20]
 
     rc, stdout, stderr = await run_tool(cmd, nmap_dir, 600, log_fn, cancel_flag, job_id)
 

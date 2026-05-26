@@ -5,13 +5,16 @@ Periodically fetches URLs and detects new entries, triggering new recon jobs.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlparse
 
 import aiohttp
 
@@ -144,12 +147,36 @@ class MonitorManager:
             interval_secs = monitor.interval_minutes * 60
             await asyncio.sleep(interval_secs)
 
+    @staticmethod
+    def _is_ssrf_safe(url: str) -> bool:
+        """Reject URLs pointing to private/loopback/link-local ranges (SSRF prevention)."""
+        try:
+            parsed = urlparse(url)
+            host = parsed.hostname or ""
+            if not host:
+                return False
+            # Block localhost aliases
+            if host in ("localhost", "0.0.0.0"):
+                return False
+            try:
+                addr = ipaddress.ip_address(host)
+                if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+                    return False
+            except ValueError:
+                pass  # hostname — DNS resolution will happen at fetch time, not here
+            return True
+        except Exception:
+            return False
+
     async def _check_monitor(self, monitor: MonitorConfig) -> None:
         logger.debug("Checking monitor %s: %s", monitor.id, monitor.url)
+        if not self._is_ssrf_safe(monitor.url):
+            logger.warning("Monitor %s blocked: URL points to private/reserved address", monitor.id)
+            return
         try:
             timeout = aiohttp.ClientTimeout(total=30)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get(monitor.url, ssl=False) as resp:
+                async with session.get(monitor.url, ssl=True) as resp:
                     text = await resp.text()
         except asyncio.CancelledError:
             raise

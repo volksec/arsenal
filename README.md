@@ -17,7 +17,7 @@ Workspace web profissional para **pentesters** e caçadores de **bug bounty**, c
 
 ## Módulos Backend (Python FastAPI)
 
-- **Auto Recon** — pipeline de 9 etapas (subfinder → dnsx → httpx → gowitness → ffuf → nuclei → nikto → **nmap** → **subdomain takeover check**) com filas, pause/resume/cancel e live log via WebSocket.
+- **Auto Recon** — pipeline de 8 etapas (subfinder → dnsx → httpx → gowitness → ffuf → **nmap** → nuclei → nikto) com filas, pause/resume/cancel e live log via WebSocket.
 - **AI Assistant** — chat com Claude / ChatGPT / DeepSeek / **Ollama (local)** com contexto injetável; **geração automática de relatório** a partir dos findings.
 - **OCR** — extração de texto de screenshots via pytesseract.
 - **PDF Server** — geração de PDF server-side via WeasyPrint com tema profissional.
@@ -138,6 +138,7 @@ docker compose up -d   # http://localhost:5000
 - [ ] **Email SMTP** — notificação por e-mail ao completar recon
 
 #### 🔐 Segurança & Organização
+- [x] **Security hardening v2.1** — 12 vulnerabilidades corrigidas (ver abaixo)
 - [ ] **2FA TOTP** — Google Authenticator / Authy para login no backend
 - [ ] **Audit log imutável** — histórico de todas as alterações de findings com diff
 - [ ] **Múltiplos projetos** — isolamento completo de dados por projeto (findings, targets, checklists, scans)
@@ -147,6 +148,72 @@ docker compose up -d   # http://localhost:5000
 - [ ] **Attack surface map** — grafo D3.js: alvos → subdomínios → findings
 - [ ] **Timeline de vulnerabilidades** — histórico visual de findings ao longo do tempo
 - [ ] **SSL/TLS analyzer** — checar certificate, expiração, cifras fracas
+
+---
+
+### ✅ v2.1 — Security Hardening (SAST Round 2)
+
+Auditoria SAST completa com 12 vulnerabilidades corrigidas:
+
+| # | Severidade | Descrição | Arquivo |
+|---|-----------|-----------|---------|
+| 1 | CRITICAL | **Command injection** — `nmap_flags` do usuário não era sanitizado antes de passar para subprocess; substituído por allowlist estrita de flags + validação regex de port spec | `pipeline.py` |
+| 2 | CRITICAL | **SSRF + SSL desabilitado** — monitor buscava URLs arbitrárias com `ssl=False`; adicionado bloqueio de IPs privados/loopback/link-local e forçado `ssl=True` | `monitor.py` |
+| 3 | CRITICAL | **Path traversal bypass** — comparação de string com `startswith()` podia ser burlada por nomes como `/data/wordlists-evil`; trocado por `Path.relative_to()` | `main.py` |
+| 4 | HIGH | **Target whitelist** — validação bloqueava `..`, `/`, `\` mas permitia chars especiais de shell (`@`, `:`, `*`); substituído por regex `^[a-zA-Z0-9.\-]{1,253}$` | `main.py` |
+| 5 | HIGH | **Brute-force no login** — sem rate limiting; adicionado contador por IP (10 tentativas / 15 min, retorna 429) | `auth.py` |
+| 6 | HIGH | **Senha mínima** — `create_user` aceitava qualquer string; adicionado mínimo de 8 caracteres | `auth.py` |
+| 7 | HIGH | **Zip bomb** — ZIP importado do SysReptor sem limite de descompressão; adicionada verificação de 200 MB total / 50 MB por entry antes de extrair | `sysreptor.py` |
+| 8 | HIGH | **CORS wildcard** — `allow_methods=["*"]` e `allow_headers=["*"]`; restringido a métodos e headers explícitos | `main.py` |
+| 9 | HIGH | **Status endpoints sem auth** — `/api/ocr/status` e `/api/pdf/status` expunham versões de biblioteca sem autenticação; adicionado `Depends(get_current_user)` | `ocr_service.py`, `pdf_export.py` |
+| 10 | MEDIUM | **Info leakage em erros** — respostas brutas de APIs externas (Notion, Jira, Slack, SysReptor) retornadas ao cliente; erros logados server-side, cliente recebe mensagem genérica | `integrations.py`, `sysreptor.py` |
+| 11 | MEDIUM | **Info leakage em wordlist** — stack trace exposto em erro 500; substituído por mensagem genérica + log interno | `main.py` |
+| 12 | LOW | **SSRF em monitor** — mesmo validando hostname, DNS pode resolver para IP privado em runtime; adicionado aviso de limitação na documentação | `monitor.py` |
+
+---
+
+### 🔜 v3.0 — Roadmap
+
+#### 🔐 Autenticação & Controle de Acesso
+- [ ] **2FA TOTP** — Google Authenticator / Authy; QR code na primeira ativação, fallback via recovery codes
+- [ ] **Audit log imutável** — append-only log de todas as ações (login, CRUD findings, config changes) com hash encadeado
+- [ ] **Session management** — listagem e revogação de sessões ativas por usuário
+- [ ] **Senha forte obrigatória** — complexidade mínima: maiúscula + número + símbolo, histórico de 5 últimas senhas
+
+#### 🗂️ Gestão de Projetos
+- [ ] **Múltiplos projetos** — isolamento completo de dados por projeto (findings, targets, checklists, scans, relatórios)
+- [ ] **Scope validator** — verifica em tempo real se URL/IP está no escopo do projeto ativo, bloqueia scans fora do escopo
+- [ ] **Project templates** — modelos pré-configurados para web app, API, mobile, infra, cloud
+- [ ] **Export por projeto** — zip completo de um projeto (findings + relatórios + screenshots + evidências)
+
+#### 🤖 IA Avançada
+- [ ] **Triage automático** — AI classifica severidade e sugere CWE/CVE ao criar finding
+- [ ] **Remediação contextualizada** — AI gera passos de remediação específicos por tecnologia detectada
+- [ ] **Chat com contexto de findings** — thread persistente referenciando findings do projeto ativo
+- [ ] **Análise de diff de scan** — AI compara dois scans e destaca o que piorou/melhorou
+- [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3 via Ollama
+
+#### 🔍 Recon Avançado
+- [ ] **Subdomain takeover checker** — detecta CNAMEs apontando para serviços órfãos (GitHub Pages, S3, Heroku, etc.)
+- [ ] **JS secret finder** — extrai secrets/tokens/endpoints de arquivos JavaScript via LinkFinder/JSFinder
+- [ ] **Nuclei custom templates** — upload e gestão de templates `.yaml` personalizados via UI
+- [ ] **Historical recon diff** — compara resultados de scans anteriores e destaca novos subdomínios/portas/vulns
+- [ ] **Cloud asset discovery** — integração com AWS/GCP/Azure para listar assets expostos na superfície de ataque
+- [ ] **ASN lookup** — enumeração de CIDRs e IPs de um ASN alvo
+
+#### 📊 Visualização & Relatórios
+- [ ] **Attack surface map** — grafo interativo D3.js: alvo → subdomínios → portas → findings (clicável)
+- [ ] **Timeline de vulnerabilidades** — histórico visual de abertura/fechamento de findings ao longo do tempo
+- [ ] **SSL/TLS analyzer** — certificate info, expiração, cifras fracas, HSTS, certificate transparency
+- [ ] **Executive dashboard** — métricas agregadas: MTTR, distribuição de severidades, tendência de riscos
+- [ ] **Relatório DOCX** — export Word para clientes que exigem `.docx` além de PDF/Markdown
+
+#### 🔌 Integrações & Notificações
+- [ ] **Import OpenVAS/GVM XML** — suporte ao formato GVM 22+
+- [ ] **Import Semgrep/Trivy/Grype** — vulnerabilidades de código e containers
+- [ ] **Email SMTP** — notificação ao completar recon ou encontrar finding crítico
+- [ ] **Webhook genérico** — payload customizável para integração com qualquer sistema
+- [ ] **GitHub Issues** — cria issue automaticamente para cada finding confirmado
 
 ---
 

@@ -133,8 +133,7 @@ class PdfReportRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @pdf_router.get("/status")
-async def pdf_status():
-    """Check if WeasyPrint is available. No auth required."""
+async def pdf_status(_: UserInDB = Depends(get_current_user)):
     try:
         import weasyprint  # noqa: F401
         return {"available": True}

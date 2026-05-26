@@ -32,18 +32,17 @@ class OcrExtractRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @ocr_router.get("/status")
-async def ocr_status():
-    """Check if pytesseract and the Tesseract binary are available. No auth required."""
+async def ocr_status(_: UserInDB = Depends(get_current_user)):
     try:
         import pytesseract  # noqa: F401
     except ImportError:
-        return {"available": False, "tesseract_version": None}
+        return {"available": False}
 
     try:
-        version = str(pytesseract.get_tesseract_version())
-        return {"available": True, "tesseract_version": version}
+        pytesseract.get_tesseract_version()
+        return {"available": True}
     except Exception:
-        return {"available": False, "tesseract_version": None}
+        return {"available": False}
 
 
 @ocr_router.post("/extract")
