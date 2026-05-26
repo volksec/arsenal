@@ -53,6 +53,8 @@ from bug_programs import programs_router
 from sysreptor import sysreptor_router
 from integrations import integrations_router
 from notifications import notifications_router
+from nuclei_templates import templates_router
+from docx_export import docx_router
 from ssl_analyzer import ssl_router
 from audit_log import audit_router, log_action
 from ocr_service import ocr_router
@@ -1010,6 +1012,8 @@ app.include_router(notifications_router)
 app.include_router(ssl_router)
 app.include_router(programs_router)
 app.include_router(sysreptor_router)
+app.include_router(templates_router)
+app.include_router(docx_router)
 
 # ---------------------------------------------------------------------------
 # /ws WebSocket endpoint

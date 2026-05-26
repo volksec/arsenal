@@ -213,6 +213,8 @@ export default function ReportTemplates() {
   const [previewMode, setPreviewMode] = useState('rendered')
   const [pdfServerAvailable, setPdfServerAvailable] = useState(false)
   const [pdfServerLoading, setPdfServerLoading] = useState(false)
+  const [docxLoading, setDocxLoading] = useState(false)
+  const [docxAvailable, setDocxAvailable] = useState(false)
   const [manualContent, setManualContent] = useState('')
   const [isManualOverride, setIsManualOverride] = useState(false)
   const [showAiReport, setShowAiReport] = useState(false)
@@ -230,7 +232,9 @@ export default function ReportTemplates() {
     setPreviewMode('rendered')
   }, [tpl.id])
 
-  // Check server-side PDF availability on mount
+  const [reportFindings] = useLocalStorage('pa::findings', [])
+
+  // Check server-side PDF + DOCX availability on mount
   useEffect(() => {
     const port = window.location.port
     const base = port === '5173' ? 'http://localhost:5000' : ''
@@ -241,6 +245,10 @@ export default function ReportTemplates() {
       .then(data => { if (data.available) setPdfServerAvailable(true) })
       .catch(() => {})
       .finally(() => clearTimeout(timer))
+    fetch(`${base}/api/docx/status`, { signal: AbortSignal.timeout?.(2000) || new AbortController().signal })
+      .then(r => r.json())
+      .then(data => { if (data.available) setDocxAvailable(true) })
+      .catch(() => {})
   }, [])
 
   function setVal(k, v) {
@@ -270,6 +278,40 @@ export default function ReportTemplates() {
 
   function exportPdf() {
     printReport(tpl.title, effectiveContent)
+  }
+
+  async function exportDocx() {
+    setDocxLoading(true)
+    try {
+      const res = await api.exportReportDocx({
+        title: tpl.title,
+        findings: reportFindings.map(f => ({
+          title: f.title,
+          severity: f.severity || 'info',
+          status: f.status || 'open',
+          description: f.description || '',
+          steps_to_reproduce: f.steps_to_reproduce || '',
+          impact: f.impact || '',
+          recommendation: f.recommendation || f.remediation || '',
+          url: f.url || '',
+          cvss: f.cvss || '',
+          cwe: (f.cwes && f.cwes[0]) || f.cwe || '',
+        })),
+      })
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${tpl.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-report.docx`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert('Erro ao gerar DOCX: ' + (err.message || String(err)))
+    } finally {
+      setDocxLoading(false)
+    }
   }
 
   async function exportPdfServer() {
@@ -342,6 +384,20 @@ export default function ReportTemplates() {
                   <FileDown size={13} />
                 )}
                 PDF (servidor)
+              </button>
+            )}
+            {docxAvailable && (
+              <button
+                onClick={exportDocx}
+                disabled={docxLoading}
+                className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60"
+              >
+                {docxLoading ? (
+                  <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <FileDown size={13} />
+                )}
+                Export DOCX
               </button>
             )}
           </>

@@ -10,17 +10,19 @@ import UuidGenerator from './tools/UuidGenerator.jsx'
 import CpfGenerator from './tools/CpfGenerator.jsx'
 import SslTlsAnalyzer from './tools/SslTlsAnalyzer.jsx'
 import ScopeValidator from './tools/ScopeValidator.jsx'
+import NucleiTemplates from './tools/NucleiTemplates.jsx'
 
 const TABS = [
-  { id: 'cvss',    label: 'CVSS 3.0 / 3.1 / 4.0' },
-  { id: 'enc',     label: 'Encoder/Decoder' },
-  { id: 'jwt',     label: 'JWT Decoder' },
-  { id: 'hash',    label: 'Hash Generator' },
-  { id: 'headers', label: 'Security Headers' },
-  { id: 'ssl',     label: 'SSL/TLS Analyzer' },
-  { id: 'scope',   label: 'Scope Validator' },
-  { id: 'uuid',    label: 'UUID / Random' },
-  { id: 'cpf',     label: 'CPF / CNPJ' },
+  { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
+  { id: 'enc',       label: 'Encoder/Decoder' },
+  { id: 'jwt',       label: 'JWT Decoder' },
+  { id: 'hash',      label: 'Hash Generator' },
+  { id: 'headers',   label: 'Security Headers' },
+  { id: 'ssl',       label: 'SSL/TLS Analyzer' },
+  { id: 'scope',     label: 'Scope Validator' },
+  { id: 'nuclei',    label: 'Nuclei Templates' },
+  { id: 'uuid',      label: 'UUID / Random' },
+  { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
 
 export default function Tools() {
@@ -58,6 +60,7 @@ export default function Tools() {
       {tab === 'headers' && <HeaderAnalyzer />}
       {tab === 'ssl'     && <SslTlsAnalyzer />}
       {tab === 'scope'   && <ScopeValidator />}
+      {tab === 'nuclei'  && <NucleiTemplates />}
       {tab === 'uuid'    && <UuidGenerator />}
       {tab === 'cpf'     && <CpfGenerator />}
     </>

@@ -420,6 +420,59 @@ async function testNotifications() {
   return request('POST', '/api/notifications/test');
 }
 
+// DOCX export
+async function docxStatus() {
+  return request('GET', '/api/docx/status');
+}
+
+async function exportReportDocx(data) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const res = await fetch(`${base}/api/docx/report`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res;
+}
+
+// Nuclei Custom Templates
+async function getNucleiTemplates() {
+  return request('GET', '/api/nuclei-templates/');
+}
+
+async function uploadNucleiTemplate(file) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(`${base}/api/nuclei-templates/upload`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function deleteNucleiTemplate(filename) {
+  return request('DELETE', `/api/nuclei-templates/${encodeURIComponent(filename)}`);
+}
+
+async function getNucleiTemplateContent(filename) {
+  return request('GET', `/api/nuclei-templates/${encodeURIComponent(filename)}/content`);
+}
+
 // SysReptor
 async function sysreptorStatus() {
   return request('GET', '/api/sysreptor/status');
@@ -548,6 +601,12 @@ export const api = {
   testNotifications,
   getAuditLog,
   verifyAuditChain,
+  docxStatus,
+  exportReportDocx,
+  getNucleiTemplates,
+  uploadNucleiTemplate,
+  deleteNucleiTemplate,
+  getNucleiTemplateContent,
   sysreptorStatus,
   getSysreptorConfig,
   updateSysreptorConfig,

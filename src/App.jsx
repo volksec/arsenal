@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -37,6 +37,7 @@ import BugPrograms from './components/BugPrograms.jsx'
 import SysReptor from './components/SysReptor.jsx'
 import ExecutiveDashboard from './components/ExecutiveDashboard.jsx'
 import AttackSurfaceMap from './components/AttackSurfaceMap.jsx'
+import VulnTimeline from './components/VulnTimeline.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -52,6 +53,7 @@ const NAV_OFFLINE = [
   { id: 'personas',   label: 'Personas',   icon: Users },
   { id: 'executive',  label: 'Executive',  icon: BarChart2 },
   { id: 'attackmap',  label: 'Attack Map', icon: Network },
+  { id: 'timeline',   label: 'Timeline',   icon: Clock },
 ]
 
 const NAV_BACKEND = [
@@ -310,6 +312,7 @@ export default function App() {
           {view === 'personas'   && <Personas />}
           {view === 'executive'  && <ExecutiveDashboard activeProject={activeProject} />}
           {view === 'attackmap'  && <AttackSurfaceMap activeProject={activeProject} />}
+          {view === 'timeline'   && <VulnTimeline activeProject={activeProject} />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (
