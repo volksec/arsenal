@@ -54,6 +54,7 @@ from sysreptor import sysreptor_router
 from integrations import integrations_router
 from notifications import notifications_router
 from ssl_analyzer import ssl_router
+from audit_log import audit_router, log_action
 from ocr_service import ocr_router
 from pdf_export import pdf_router
 from persona import SUPPORTED_COUNTRIES, generate_personas
@@ -210,6 +211,7 @@ async def on_shutdown() -> None:
 
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(audit_router)
 
 # ---------------------------------------------------------------------------
 # /api/jobs
@@ -263,6 +265,7 @@ async def create_job(
         created_by=current_user.username,
     )
     await job_manager.submit(job)
+    log_action("job.create", current_user.username, target=target, details={"job_id": job.id, "steps": req.steps})
     return job_to_dict(job)
 
 
@@ -665,11 +668,12 @@ async def export_report(
 @reports_router.delete("/{target}")
 async def delete_report_target(
     target: str,
-    _: UserInDB = Depends(get_current_user),
+    current_user: UserInDB = Depends(get_current_user),
 ) -> dict:
     tdir = _assert_target(target)
     import shutil
     shutil.rmtree(tdir, ignore_errors=True)
+    log_action("report.delete", current_user.username, target=target)
     return {"deleted": target}
 
 

@@ -246,6 +246,20 @@ async function deleteMonitor(id) {
   return request('DELETE', `/api/monitors/${id}`);
 }
 
+// Audit log
+async function getAuditLog(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.limit) qs.set('limit', params.limit);
+  if (params.offset) qs.set('offset', params.offset);
+  if (params.action) qs.set('action', params.action);
+  if (params.actor) qs.set('actor', params.actor);
+  return request('GET', `/api/audit/${qs.toString() ? '?' + qs : ''}`);
+}
+
+async function verifyAuditChain() {
+  return request('GET', '/api/audit/verify');
+}
+
 // Users
 async function getUsers() {
   return request('GET', '/api/users/');
@@ -516,6 +530,8 @@ export const api = {
   getNotificationsConfig,
   updateNotificationsConfig,
   testNotifications,
+  getAuditLog,
+  verifyAuditChain,
   sysreptorStatus,
   getSysreptorConfig,
   updateSysreptorConfig,

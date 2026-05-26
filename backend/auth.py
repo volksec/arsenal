@@ -323,6 +323,11 @@ async def login(req: LoginRequest, request: Request):
     _check_rate_limit(client_ip)
     user = get_user(req.username)
     if not user or not user.active or not verify_password(req.password, user.hashed_password):
+        try:
+            from audit_log import log_action
+            log_action("auth.login.failed", req.username, ip=client_ip)
+        except Exception:
+            pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -338,6 +343,11 @@ async def login(req: LoginRequest, request: Request):
         return TotpRequiredResponse(requires_totp=True, partial_token=partial)
 
     token = create_access_token({"sub": user.username})
+    try:
+        from audit_log import log_action
+        log_action("auth.login", user.username, ip=client_ip)
+    except Exception:
+        pass
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -374,6 +384,11 @@ async def totp_verify(req: TotpVerifyRequest):
         raise HTTPException(status_code=503, detail="pyotp not installed")
 
     token = create_access_token({"sub": user.username})
+    try:
+        from audit_log import log_action
+        log_action("auth.login.totp", user.username)
+    except Exception:
+        pass
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -473,12 +488,17 @@ async def list_users(_: UserInDB = Depends(require_admin)):
 
 @users_router.post("/", response_model=UserPublic, status_code=201)
 async def create_user_endpoint(
-    req: CreateUserRequest, _: UserInDB = Depends(require_admin)
+    req: CreateUserRequest, current_user: UserInDB = Depends(require_admin)
 ):
     try:
         user = create_user(req.username, req.password, req.role)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        from audit_log import log_action
+        log_action("user.create", current_user.username, target=user.username, details={"role": user.role})
+    except Exception:
+        pass
     return _user_public(user)
 
 
@@ -528,7 +548,13 @@ async def delete_user_endpoint(
     if current_user.id == user_id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     users = load_users()
+    target_user = next((u for u in users if u["id"] == user_id), None)
     new_users = [u for u in users if u["id"] != user_id]
     if len(new_users) == len(users):
         raise HTTPException(status_code=404, detail="User not found")
     save_users(new_users)
+    try:
+        from audit_log import log_action
+        log_action("user.delete", current_user.username, target=target_user["username"] if target_user else user_id)
+    except Exception:
+        pass

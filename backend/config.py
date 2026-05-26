@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     SMTP_TO: str = ""
     SMTP_TLS: bool = True
 
+    # Generic Webhook
+    WEBHOOK_URL: str = ""
+    WEBHOOK_SECRET: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @field_validator("MAX_TOOL_WORKERS", mode="before")

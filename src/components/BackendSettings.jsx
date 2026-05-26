@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Settings, Loader2, Check, AlertTriangle, Save,
-  Cpu, Trash2, Lock, Info, Target, Share2, Bell, ShieldCheck,
+  Cpu, Trash2, Lock, Info, Target, Share2, Bell, ShieldCheck, ScrollText, RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api.js';
@@ -149,6 +149,8 @@ export default function BackendSettings() {
     SMTP_FROM: '',
     SMTP_TO: '',
     SMTP_TLS: true,
+    WEBHOOK_URL: '',
+    WEBHOOK_SECRET: '',
   });
   const [testingNotif, setTestingNotif] = useState(false);
   const [notifTestResult, setNotifTestResult] = useState(null);
@@ -161,6 +163,11 @@ export default function BackendSettings() {
   const [totpCode, setTotpCode] = useState('');
   const [totpLoading, setTotpLoading] = useState(false);
   const [totpMsg, setTotpMsg] = useState('');
+
+  // Audit log
+  const [auditEntries, setAuditEntries] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditChain, setAuditChain] = useState(null);
 
   const fetchSettings = useCallback(async () => {
     setLoading(true);
@@ -222,13 +229,15 @@ export default function BackendSettings() {
           TELEGRAM_CHAT_ID:    nfData.TELEGRAM_CHAT_ID    ?? '',
           NOTIFY_ON_COMPLETE:  nfData.NOTIFY_ON_COMPLETE  ?? true,
           NOTIFY_ON_CRITICAL:  nfData.NOTIFY_ON_CRITICAL  ?? true,
-          SMTP_HOST:           nfData.SMTP_HOST  ?? '',
-          SMTP_PORT:           nfData.SMTP_PORT  ?? 587,
-          SMTP_USER:           nfData.SMTP_USER  ?? '',
-          SMTP_PASS:           nfData.SMTP_PASS  ?? '',
-          SMTP_FROM:           nfData.SMTP_FROM  ?? '',
-          SMTP_TO:             nfData.SMTP_TO    ?? '',
-          SMTP_TLS:            nfData.SMTP_TLS   ?? true,
+          SMTP_HOST:           nfData.SMTP_HOST    ?? '',
+          SMTP_PORT:           nfData.SMTP_PORT    ?? 587,
+          SMTP_USER:           nfData.SMTP_USER    ?? '',
+          SMTP_PASS:           nfData.SMTP_PASS    ?? '',
+          SMTP_FROM:           nfData.SMTP_FROM    ?? '',
+          SMTP_TO:             nfData.SMTP_TO      ?? '',
+          SMTP_TLS:            nfData.SMTP_TLS     ?? true,
+          WEBHOOK_URL:         nfData.WEBHOOK_URL    ?? '',
+          WEBHOOK_SECRET:      nfData.WEBHOOK_SECRET ?? '',
         });
       } catch (_) { /* not yet configured */ }
 
@@ -715,6 +724,24 @@ export default function BackendSettings() {
               <span className="text-sm text-slate-300">Usar STARTTLS / TLS (recomendado)</span>
             </div>
           </div>
+          <div className="border-t border-cyber-border/40 pt-3 mt-1">
+            <p className="text-xs text-slate-500 mb-3">Generic Webhook (opcional)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Webhook URL" hint="Endpoint que receberá eventos JSON do pipeline">
+                <input className="input w-full font-mono" type="text"
+                  value={notifications.WEBHOOK_URL}
+                  onChange={(e) => setNF('WEBHOOK_URL', e.target.value)}
+                  placeholder="https://hooks.example.com/pentest" autoComplete="off" />
+              </Field>
+              <Field label="Webhook Secret" hint="Assina o payload com HMAC-SHA256 (X-PentestArsenal-Signature)">
+                <input className="input w-full font-mono" type="password"
+                  value={notifications.WEBHOOK_SECRET}
+                  onChange={(e) => setNF('WEBHOOK_SECRET', e.target.value)}
+                  placeholder="••••••••••••••••" autoComplete="new-password" />
+              </Field>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-4">
             <div className="flex items-center gap-3">
               <Toggle
@@ -807,7 +834,77 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 8. System Info */}
+      {/* 8. Audit Log */}
+      <Section icon={ScrollText} title="Audit Log">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button
+              className="btn-secondary text-sm flex items-center gap-1.5 py-1.5"
+              onClick={async () => {
+                setAuditLoading(true);
+                try {
+                  const data = await api.getAuditLog({ limit: 100 });
+                  setAuditEntries(data.entries || []);
+                } catch (err) { setError(err.message); }
+                finally { setAuditLoading(false); }
+              }}
+              disabled={auditLoading}
+            >
+              {auditLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+              Carregar log
+            </button>
+            <button
+              className="btn-ghost text-sm py-1.5"
+              onClick={async () => {
+                try {
+                  const r = await api.verifyAuditChain();
+                  setAuditChain(r);
+                } catch (err) { setError(err.message); }
+              }}
+            >
+              Verificar integridade
+            </button>
+            {auditChain && (
+              <span className={`text-xs font-semibold ${auditChain.ok ? 'text-green-400' : 'text-red-400'}`}>
+                {auditChain.ok ? `✓ Chain OK (${auditChain.total} entries)` : `✗ Tampered at entry ${auditChain.tampered_at}`}
+              </span>
+            )}
+          </div>
+
+          {auditEntries.length > 0 && (
+            <div className="max-h-72 overflow-y-auto border border-cyber-border/40 rounded-lg">
+              <table className="w-full text-xs">
+                <thead className="bg-cyber-panel/50 sticky top-0">
+                  <tr>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Timestamp</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Action</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Actor</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">Target</th>
+                    <th className="text-left px-3 py-1.5 text-slate-500 font-medium">IP</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditEntries.map((e, i) => (
+                    <tr key={i} className="border-t border-cyber-border/30 hover:bg-cyber-panel/20">
+                      <td className="px-3 py-1 font-mono text-slate-500">{new Date(e.ts).toLocaleString()}</td>
+                      <td className="px-3 py-1 font-mono text-cyber-accent">{e.action}</td>
+                      <td className="px-3 py-1 text-slate-300">{e.actor}</td>
+                      <td className="px-3 py-1 text-slate-400">{e.target || '—'}</td>
+                      <td className="px-3 py-1 text-slate-500">{e.ip || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {auditEntries.length === 0 && !auditLoading && (
+            <p className="text-xs text-slate-600">Clique em "Carregar log" para visualizar as entradas.</p>
+          )}
+        </div>
+      </Section>
+
+      {/* 9. System Info */}
       <Section icon={Info} title="System Information">
         {settings ? (
           <div>

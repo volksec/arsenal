@@ -1,10 +1,13 @@
 """
-Webhook notifications for PentestArsenal — Discord, Telegram & Email SMTP.
+Webhook notifications for PentestArsenal — Discord, Telegram, Email SMTP & generic webhook.
 Called at pipeline completion and on critical findings.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
+import json
 import logging
 import smtplib
 import ssl as _ssl
@@ -40,6 +43,8 @@ class NotificationsConfigRequest(BaseModel):
     SMTP_FROM: Optional[str] = None
     SMTP_TO: Optional[str] = None
     SMTP_TLS: Optional[bool] = None
+    WEBHOOK_URL: Optional[str] = None
+    WEBHOOK_SECRET: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +66,8 @@ async def get_notifications_config(_: UserInDB = Depends(require_admin)) -> dict
         "SMTP_FROM":            settings.SMTP_FROM,
         "SMTP_TO":              settings.SMTP_TO,
         "SMTP_TLS":             settings.SMTP_TLS,
+        "WEBHOOK_URL":          settings.WEBHOOK_URL,
+        "WEBHOOK_SECRET":       "•" * len(settings.WEBHOOK_SECRET) if settings.WEBHOOK_SECRET else "",
     }
 
 
@@ -92,6 +99,10 @@ async def update_notifications_config(
         object.__setattr__(settings, "SMTP_TO", req.SMTP_TO)
     if req.SMTP_TLS is not None:
         object.__setattr__(settings, "SMTP_TLS", req.SMTP_TLS)
+    if req.WEBHOOK_URL is not None:
+        object.__setattr__(settings, "WEBHOOK_URL", req.WEBHOOK_URL)
+    if req.WEBHOOK_SECRET is not None and "•" not in req.WEBHOOK_SECRET:
+        object.__setattr__(settings, "WEBHOOK_SECRET", req.WEBHOOK_SECRET)
     return await get_notifications_config(_)
 
 
@@ -121,6 +132,12 @@ async def test_notifications(_: UserInDB = Depends(require_admin)) -> dict:
         results["email"] = "ok" if ok else f"erro: {err}"
     else:
         results["email"] = "não configurado"
+
+    if settings.WEBHOOK_URL:
+        ok, err = await send_webhook({"event": "test", "message": msg})
+        results["webhook"] = "ok" if ok else f"erro: {err}"
+    else:
+        results["webhook"] = "não configurado"
 
     return results
 
@@ -210,6 +227,29 @@ async def send_telegram(message: str) -> tuple[bool, str]:
         return False, str(exc)
 
 
+async def send_webhook(payload: dict) -> tuple[bool, str]:
+    url = settings.WEBHOOK_URL
+    if not url:
+        return False, "WEBHOOK_URL not configured"
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if settings.WEBHOOK_SECRET:
+        sig = hmac.new(settings.WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+        headers["X-PentestArsenal-Signature"] = f"sha256={sig}"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                url, data=body, headers=headers, timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status < 300:
+                    return True, ""
+                text = await resp.text()
+                return False, f"HTTP {resp.status}: {text[:200]}"
+    except Exception as exc:
+        logger.warning("Webhook notification failed: %s", exc)
+        return False, str(exc)
+
+
 # ---------------------------------------------------------------------------
 # High-level helpers called from pipeline
 # ---------------------------------------------------------------------------
@@ -295,6 +335,19 @@ async def notify_pipeline_complete(
         )
         await send_email(f"[PentestArsenal] Pipeline {status} — {target}", email_body)
 
+    if settings.WEBHOOK_URL:
+        await send_webhook({
+            "event": "pipeline_complete",
+            "target": target,
+            "job_id": job_id,
+            "status": status,
+            "subdomains": subs,
+            "critical": nuclei_c,
+            "high": nuclei_h,
+            "medium": nuclei_m,
+            "low": nuclei_l,
+        })
+
 
 async def notify_critical_finding(
     target: str,
@@ -330,3 +383,12 @@ async def notify_critical_finding(
 
     if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID:
         await send_telegram(plain)
+
+    if settings.WEBHOOK_URL:
+        await send_webhook({
+            "event": "critical_finding",
+            "target": target,
+            "finding_title": finding_title,
+            "severity": severity,
+            "url": url,
+        })
