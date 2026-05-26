@@ -78,6 +78,24 @@ async function me() {
   return request('GET', '/api/auth/me');
 }
 
+async function totpVerify(partial_token, totp_code) {
+  const data = await request('POST', '/api/auth/totp/verify', { partial_token, totp_code });
+  if (data.access_token) setToken(data.access_token);
+  return data;
+}
+
+async function totpSetup() {
+  return request('POST', '/api/auth/totp/setup');
+}
+
+async function totpEnable(code) {
+  return request('POST', '/api/auth/totp/enable', { code });
+}
+
+async function totpDisable() {
+  return request('POST', '/api/auth/totp/disable');
+}
+
 // Jobs
 async function getJobs() {
   return request('GET', '/api/jobs/');
@@ -435,6 +453,10 @@ export const api = {
   request,
   login,
   me,
+  totpVerify,
+  totpSetup,
+  totpEnable,
+  totpDisable,
   getJobs,
   getCompletedJobs,
   deleteCompletedJobs,

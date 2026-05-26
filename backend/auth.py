@@ -73,6 +73,8 @@ class UserInDB(BaseModel):
     role: str = "user"
     created_at: str
     active: bool = True
+    totp_secret: Optional[str] = None
+    totp_enabled: bool = False
 
 
 class UserPublic(BaseModel):
@@ -81,6 +83,7 @@ class UserPublic(BaseModel):
     role: str
     created_at: str
     active: bool
+    totp_enabled: bool = False
 
 
 class LoginRequest(BaseModel):
@@ -105,6 +108,16 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str
     user: UserPublic
+
+
+class TotpRequiredResponse(BaseModel):
+    requires_totp: bool = True
+    partial_token: str
+
+
+class TotpVerifyRequest(BaseModel):
+    partial_token: str
+    totp_code: str
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +304,18 @@ auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 users_router = APIRouter(prefix="/api/users", tags=["users"])
 
 
-@auth_router.post("/login", response_model=TokenResponse)
+def _user_public(user: UserInDB) -> UserPublic:
+    return UserPublic(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        created_at=user.created_at,
+        active=user.active,
+        totp_enabled=user.totp_enabled,
+    )
+
+
+@auth_router.post("/login")
 async def login(req: LoginRequest, request: Request):
     client_ip = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or (
         request.client.host if request.client else "unknown"
@@ -304,29 +328,128 @@ async def login(req: LoginRequest, request: Request):
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # If TOTP is enabled, issue short-lived partial token instead of full JWT
+    if user.totp_enabled:
+        partial = create_access_token(
+            {"sub": user.username, "totp_pending": True},
+            expires_delta=timedelta(minutes=5),
+        )
+        return TotpRequiredResponse(requires_totp=True, partial_token=partial)
+
     token = create_access_token({"sub": user.username})
     return TokenResponse(
         access_token=token,
         token_type="bearer",
-        user=UserPublic(
-            id=user.id,
-            username=user.username,
-            role=user.role,
-            created_at=user.created_at,
-            active=user.active,
-        ),
+        user=_user_public(user),
     )
+
+
+@auth_router.post("/totp/verify", response_model=TokenResponse)
+async def totp_verify(req: TotpVerifyRequest):
+    """Second step: validate TOTP code and return full JWT."""
+    credentials_exc = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired session",
+    )
+    try:
+        payload = jwt.decode(req.partial_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except JWTError:
+        raise credentials_exc
+
+    if not payload.get("totp_pending"):
+        raise credentials_exc
+
+    username = payload.get("sub")
+    user = get_user(username) if username else None
+    if not user or not user.active or not user.totp_enabled or not user.totp_secret:
+        raise credentials_exc
+
+    try:
+        import pyotp
+        totp = pyotp.TOTP(user.totp_secret)
+        if not totp.verify(req.totp_code, valid_window=1):
+            raise HTTPException(status_code=401, detail="Invalid TOTP code")
+    except ImportError:
+        raise HTTPException(status_code=503, detail="pyotp not installed")
+
+    token = create_access_token({"sub": user.username})
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=_user_public(user),
+    )
+
+
+@auth_router.post("/totp/setup")
+async def totp_setup(current_user: UserInDB = Depends(get_current_user)):
+    """Generate a new TOTP secret for the current user (does not enable 2FA yet)."""
+    try:
+        import pyotp
+    except ImportError:
+        raise HTTPException(status_code=503, detail="pyotp not installed")
+
+    secret = pyotp.random_base32()
+    totp = pyotp.TOTP(secret)
+    uri = totp.provisioning_uri(name=current_user.username, issuer_name="PentestArsenal")
+
+    # Store pending secret (not yet enabled)
+    users = load_users()
+    for u in users:
+        if u["id"] == current_user.id:
+            u["totp_secret"] = secret
+            break
+    save_users(users)
+
+    return {"secret": secret, "uri": uri}
+
+
+@auth_router.post("/totp/enable")
+async def totp_enable(
+    body: dict,
+    current_user: UserInDB = Depends(get_current_user),
+):
+    """Confirm TOTP setup by verifying a code, then enable 2FA."""
+    code = str(body.get("code", "")).strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="TOTP code required")
+
+    try:
+        import pyotp
+    except ImportError:
+        raise HTTPException(status_code=503, detail="pyotp not installed")
+
+    # Reload user to get pending secret
+    users = load_users()
+    user_dict = next((u for u in users if u["id"] == current_user.id), None)
+    if not user_dict or not user_dict.get("totp_secret"):
+        raise HTTPException(status_code=400, detail="Run /totp/setup first")
+
+    totp = pyotp.TOTP(user_dict["totp_secret"])
+    if not totp.verify(code, valid_window=1):
+        raise HTTPException(status_code=401, detail="Invalid TOTP code")
+
+    user_dict["totp_enabled"] = True
+    save_users(users)
+    return {"detail": "2FA enabled successfully"}
+
+
+@auth_router.post("/totp/disable")
+async def totp_disable(current_user: UserInDB = Depends(get_current_user)):
+    """Disable 2FA for the current user."""
+    users = load_users()
+    for u in users:
+        if u["id"] == current_user.id:
+            u["totp_enabled"] = False
+            u["totp_secret"] = None
+            break
+    save_users(users)
+    return {"detail": "2FA disabled"}
 
 
 @auth_router.get("/me", response_model=UserPublic)
 async def me(current_user: UserInDB = Depends(get_current_user)):
-    return UserPublic(
-        id=current_user.id,
-        username=current_user.username,
-        role=current_user.role,
-        created_at=current_user.created_at,
-        active=current_user.active,
-    )
+    return _user_public(current_user)
 
 
 # --- Users management (admin only) ---
@@ -342,6 +465,7 @@ async def list_users(_: UserInDB = Depends(require_admin)):
             role=u["role"],
             created_at=u["created_at"],
             active=u["active"],
+            totp_enabled=u.get("totp_enabled", False),
         )
         for u in users
     ]
@@ -355,13 +479,7 @@ async def create_user_endpoint(
         user = create_user(req.username, req.password, req.role)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return UserPublic(
-        id=user.id,
-        username=user.username,
-        role=user.role,
-        created_at=user.created_at,
-        active=user.active,
-    )
+    return _user_public(user)
 
 
 @users_router.put("/{user_id}", response_model=UserPublic)
@@ -398,6 +516,7 @@ async def update_user_endpoint(
         role=target["role"],
         created_at=target["created_at"],
         active=target["active"],
+        totp_enabled=target.get("totp_enabled", False),
     )
 
 

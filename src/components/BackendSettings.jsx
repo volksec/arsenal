@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Settings, Loader2, Check, AlertTriangle, Save,
-  Cpu, Trash2, Lock, Info, Target, Share2, Bell,
+  Cpu, Trash2, Lock, Info, Target, Share2, Bell, ShieldCheck,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { api } from '../lib/api.js';
 
 const BASE_URL =
@@ -152,6 +153,15 @@ export default function BackendSettings() {
   const [testingNotif, setTestingNotif] = useState(false);
   const [notifTestResult, setNotifTestResult] = useState(null);
 
+  // 2FA TOTP state
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [totpSetupUri, setTotpSetupUri] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpQrData, setTotpQrData] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpLoading, setTotpLoading] = useState(false);
+  const [totpMsg, setTotpMsg] = useState('');
+
   const fetchSettings = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -221,6 +231,12 @@ export default function BackendSettings() {
           SMTP_TLS:            nfData.SMTP_TLS   ?? true,
         });
       } catch (_) { /* not yet configured */ }
+
+      // Load current user's TOTP status
+      try {
+        const me = await api.me();
+        setTotpEnabled(me.totp_enabled ?? false);
+      } catch (_) {}
     } catch (err) {
       setError(err.message || 'Failed to load settings.');
     } finally {
@@ -289,6 +305,43 @@ export default function BackendSettings() {
   function setC(k, v) { setConcurrency((p) => ({ ...p, [k]: v })); }
   function setK(k, v) { setCleanup((p) => ({ ...p, [k]: v })); }
   function setH(k, v) { setHttps((p) => ({ ...p, [k]: v })); }
+
+  async function handleTotpSetup() {
+    setTotpLoading(true); setTotpMsg('');
+    try {
+      const data = await api.totpSetup();
+      setTotpSecret(data.secret);
+      setTotpSetupUri(data.uri);
+      const qrDataUrl = await QRCode.toDataURL(data.uri, { width: 180, margin: 1 });
+      setTotpQrData(qrDataUrl);
+      setTotpMsg('Escaneie o QR code ou copie o segredo no seu app autenticador.');
+    } catch (err) { setTotpMsg(err.message); }
+    finally { setTotpLoading(false); }
+  }
+
+  async function handleTotpEnable() {
+    if (!totpCode.trim()) return;
+    setTotpLoading(true); setTotpMsg('');
+    try {
+      await api.totpEnable(totpCode.trim());
+      setTotpEnabled(true);
+      setTotpSetupUri(''); setTotpSecret(''); setTotpCode(''); setTotpQrData('');
+      setTotpMsg('2FA ativado com sucesso!');
+    } catch (err) { setTotpMsg(err.message); }
+    finally { setTotpLoading(false); }
+  }
+
+  async function handleTotpDisable() {
+    if (!confirm('Desativar 2FA? O seu app autenticador deixará de funcionar.')) return;
+    setTotpLoading(true); setTotpMsg('');
+    try {
+      await api.totpDisable();
+      setTotpEnabled(false);
+      setTotpSetupUri(''); setTotpSecret(''); setTotpQrData('');
+      setTotpMsg('2FA desativado.');
+    } catch (err) { setTotpMsg(err.message); }
+    finally { setTotpLoading(false); }
+  }
 
   if (loading) {
     return (
@@ -696,7 +749,65 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 7. System Info */}
+      {/* 7. Two-Factor Authentication */}
+      <Section icon={ShieldCheck} title="Two-Factor Authentication (2FA)">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-slate-300">Status: <span className={totpEnabled ? 'text-green-400 font-semibold' : 'text-slate-500'}>
+                {totpEnabled ? '✓ Ativo' : 'Inativo'}
+              </span></p>
+              <p className="text-xs text-slate-600 mt-0.5">Use um app TOTP (Google Authenticator, Authy, etc.)</p>
+            </div>
+            {totpEnabled ? (
+              <button onClick={handleTotpDisable} disabled={totpLoading} className="btn-danger text-sm py-1.5">
+                {totpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Desativar 2FA'}
+              </button>
+            ) : (
+              <button onClick={handleTotpSetup} disabled={totpLoading || !!totpSetupUri} className="btn-secondary text-sm py-1.5">
+                {totpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Configurar 2FA'}
+              </button>
+            )}
+          </div>
+
+          {totpSetupUri && (
+            <div className="space-y-3 border border-cyber-border/40 rounded-lg p-4">
+              <p className="text-xs text-slate-400">Escaneie o QR code com seu app autenticador:</p>
+              {totpQrData && (
+                <div className="bg-white p-2 rounded-lg inline-block">
+                  <img src={totpQrData} alt="TOTP QR Code" className="w-44 h-44" />
+                </div>
+              )}
+              <p className="text-xs text-slate-500">Ou insira o segredo manualmente:</p>
+              <code className="block text-xs font-mono bg-cyber-bg border border-cyber-border rounded px-2 py-1 text-cyber-accent break-all">
+                {totpSecret}
+              </code>
+              <div className="flex gap-2">
+                <input
+                  className="input flex-1 text-center font-mono tracking-widest"
+                  value={totpCode}
+                  onChange={e => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  maxLength={6}
+                  placeholder="000000"
+                  type="text"
+                  inputMode="numeric"
+                />
+                <button onClick={handleTotpEnable} disabled={totpCode.length < 6 || totpLoading} className="btn-primary disabled:opacity-50">
+                  {totpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Ativar'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {totpMsg && (
+            <p className={`text-xs ${totpMsg.includes('!') || totpMsg.includes('success') ? 'text-green-400' : 'text-slate-400'}`}>
+              {totpMsg}
+            </p>
+          )}
+        </div>
+      </Section>
+
+      {/* 8. System Info */}
       <Section icon={Info} title="System Information">
         {settings ? (
           <div>
