@@ -25,17 +25,19 @@ PIPELINE_STEPS = [
     "http_probe",
     "screenshot",
     "web_discovery",
+    "port_scan_nmap",
     "vuln_scan_nuclei",
     "vuln_scan_nikto",
 ]
 
 STEP_WEIGHTS: dict[str, int] = {
-    "subdomain_enum": 20,
+    "subdomain_enum": 15,
     "dns_probe": 10,
     "http_probe": 15,
     "screenshot": 10,
-    "web_discovery": 15,
-    "vuln_scan_nuclei": 20,
+    "web_discovery": 10,
+    "port_scan_nmap": 15,
+    "vuln_scan_nuclei": 15,
     "vuln_scan_nikto": 10,
 }
 
@@ -664,6 +666,68 @@ async def run_vuln_nikto(
 
 
 # ---------------------------------------------------------------------------
+# Step: port_scan_nmap
+# ---------------------------------------------------------------------------
+
+
+async def run_nmap(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    if not _tool("nmap"):
+        log_fn("[nmap] nmap not found, skipping", "WARNING")
+        return {"nmap_hosts": 0, "nmap_open_ports": 0}
+
+    # Scan the base domain + any discovered subdomains (cap at 20)
+    subs_file = os.path.join(outdir, "subdomains.txt")
+    targets: list[str] = [target]
+    if os.path.exists(subs_file):
+        extra = _read_lines(subs_file)[:19]
+        targets.extend(extra)
+
+    nmap_dir = os.path.join(outdir, "nmap")
+    os.makedirs(nmap_dir, exist_ok=True)
+
+    out_xml = os.path.join(nmap_dir, "scan.xml")
+
+    # -sV: service detection, -T4: aggressive timing, --open: only open ports
+    # -p: top 1000 ports (default), -oX: XML output, --script: vuln scripts
+    nmap_flags = options.get("nmap_flags", "-sV -T4 --open -p 80,443,8080,8443,22,21,25,3306,5432,6379,27017,9200,9300")
+    cmd = ["nmap"] + nmap_flags.split() + ["-oX", out_xml] + targets[:20]
+
+    rc, stdout, stderr = await run_tool(cmd, nmap_dir, 600, log_fn, cancel_flag, job_id)
+
+    open_ports = 0
+    hosts_up = 0
+
+    if os.path.exists(out_xml):
+        # Parse XML to extract port count
+        try:
+            import xml.etree.ElementTree as ET
+            tree = ET.parse(out_xml)
+            root = tree.getroot()
+            for host in root.findall("host"):
+                state = host.find("status")
+                if state is not None and state.get("state") == "up":
+                    hosts_up += 1
+                ports_el = host.find("ports")
+                if ports_el is not None:
+                    for port in ports_el.findall("port"):
+                        st = port.find("state")
+                        if st is not None and st.get("state") == "open":
+                            open_ports += 1
+        except Exception as exc:
+            log_fn(f"[nmap] Failed to parse XML: {exc}", "WARNING")
+
+    log_fn(f"[nmap] Hosts up: {hosts_up} | Open ports: {open_ports}", "INFO")
+    return {"nmap_hosts": hosts_up, "nmap_open_ports": open_ports}
+
+
+# ---------------------------------------------------------------------------
 # Main pipeline runner
 # ---------------------------------------------------------------------------
 
@@ -673,6 +737,7 @@ STEP_FUNCTIONS = {
     "http_probe": run_http_probe,
     "screenshot": run_screenshot,
     "web_discovery": run_web_discovery,
+    "port_scan_nmap": run_nmap,
     "vuln_scan_nuclei": run_vuln_nuclei,
     "vuln_scan_nikto": run_vuln_nikto,
 }
@@ -728,6 +793,11 @@ async def run_pipeline(
             job_log(f"Pipeline cancelled before step: {step_name}", "INFO")
             job.status = "cancelled"
             await broadcast_fn({"type": "job_update", "job": _job_dict(job)})
+            try:
+                from notifications import notify_pipeline_complete
+                await notify_pipeline_complete(target=target, job_id=job.id, status="cancelled", results=job.results)
+            except Exception:
+                pass
             return
 
         # Check/wait for pause
@@ -780,6 +850,17 @@ async def run_pipeline(
     job_log("Pipeline completed", "INFO")
     job.progress = 100
     job.current_step = "done"
+
+    try:
+        from notifications import notify_pipeline_complete
+        await notify_pipeline_complete(
+            target=target,
+            job_id=job.id,
+            status="completed",
+            results=job.results,
+        )
+    except Exception as exc:
+        logger.warning("Notification error: %s", exc)
 
 
 def _job_dict(job: Any) -> dict:

@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     SYSREPTOR_URL: str = ""
     SYSREPTOR_API_TOKEN: str = ""
 
+    # Notifications (Discord / Telegram)
+    DISCORD_WEBHOOK_URL: str = ""
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHAT_ID: str = ""
+    NOTIFY_ON_COMPLETE: bool = True
+    NOTIFY_ON_CRITICAL: bool = True
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @field_validator("MAX_TOOL_WORKERS", mode="before")

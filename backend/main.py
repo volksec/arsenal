@@ -52,6 +52,7 @@ from ai_assistant import ai_router
 from bug_programs import programs_router
 from sysreptor import sysreptor_router
 from integrations import integrations_router
+from notifications import notifications_router
 from ocr_service import ocr_router
 from pdf_export import pdf_router
 from persona import SUPPORTED_COUNTRIES, generate_personas
@@ -930,6 +931,7 @@ app.include_router(ai_router)
 app.include_router(pdf_router)
 app.include_router(ocr_router)
 app.include_router(integrations_router)
+app.include_router(notifications_router)
 app.include_router(programs_router)
 app.include_router(sysreptor_router)
 

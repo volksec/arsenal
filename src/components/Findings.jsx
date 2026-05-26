@@ -3,12 +3,13 @@ import {
   Bug, Plus, Trash2, Edit3, X, Search, ExternalLink, Upload, Image,
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
-  AlertTriangle, CheckCheck, ScanText, Copy, Check
+  AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { uid, formatDate, SEVERITY, STATUS } from '../lib/utils.js'
 import NistCard from './NistCard.jsx'
+import { detectAndParse } from '../lib/parseImport.js'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -468,6 +469,193 @@ function ScopeBadge({ scopeId }) {
   )
 }
 
+// ── Import Modal ──────────────────────────────────────────────────────────────
+
+const SEV_CLS = {
+  critical: 'bg-red-500/15 text-red-400 border border-red-500/30',
+  high:     'bg-orange-500/15 text-orange-400 border border-orange-500/30',
+  medium:   'bg-yellow-500/15 text-yellow-400 border border-yellow-500/30',
+  low:      'bg-blue-500/15 text-blue-400 border border-blue-500/30',
+  info:     'bg-slate-500/15 text-slate-400 border border-slate-500/30',
+}
+
+function ImportModal({ onClose, onImport }) {
+  const [step, setStep]         = useState('upload') // upload | preview
+  const [source, setSource]     = useState('')
+  const [parsed, setParsed]     = useState([])
+  const [selected, setSelected] = useState(new Set())
+  const [error, setError]       = useState('')
+  const [loading, setLoading]   = useState(false)
+  const fileRef = useRef(null)
+
+  function handleFile(file) {
+    if (!file) return
+    setLoading(true); setError('')
+    const reader = new FileReader()
+    reader.onload = e => {
+      try {
+        const { source: src, findings } = detectAndParse(e.target.result, file.name)
+        setSource(src)
+        setParsed(findings)
+        setSelected(new Set(findings.map(f => f.id)))
+        setStep('preview')
+      } catch (err) {
+        setError(err.message || 'Erro ao processar o arquivo.')
+      } finally { setLoading(false) }
+    }
+    reader.onerror = () => { setError('Erro ao ler o arquivo.'); setLoading(false) }
+    reader.readAsText(file)
+  }
+
+  function toggleAll() {
+    setSelected(selected.size === parsed.length ? new Set() : new Set(parsed.map(f => f.id)))
+  }
+
+  function toggleOne(id) {
+    const next = new Set(selected)
+    next.has(id) ? next.delete(id) : next.add(id)
+    setSelected(next)
+  }
+
+  function doImport() {
+    const toImport = parsed.filter(f => selected.has(f.id)).map(({ _source, ...f }) => f)
+    onImport(toImport)
+    onClose()
+  }
+
+  const allChecked = parsed.length > 0 && selected.size === parsed.length
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+      <div className="bg-cyber-card border border-cyber-border rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+        {/* Header */}
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-cyber-border shrink-0">
+          <FileInput className="w-5 h-5 text-cyber-accent" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">Import de Scanner</h2>
+            <p className="text-xs text-slate-500">Burp Suite XML · OWASP ZAP XML · Nessus CSV</p>
+          </div>
+          <button onClick={onClose} className="ml-auto text-slate-500 hover:text-slate-300 transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {step === 'upload' && (
+          <div className="flex-1 flex flex-col items-center justify-center p-10 gap-6">
+            <input ref={fileRef} type="file" accept=".xml,.csv,.nessus,text/xml,text/csv" className="hidden"
+              onChange={e => handleFile(e.target.files?.[0])} />
+
+            <div
+              className="w-full border-2 border-dashed border-cyber-border hover:border-cyber-accent/50 rounded-xl p-12 text-center cursor-pointer transition-colors group"
+              onClick={() => fileRef.current?.click()}
+              onDragOver={e => e.preventDefault()}
+              onDrop={e => { e.preventDefault(); handleFile(e.dataTransfer.files?.[0]) }}
+            >
+              <Upload className="w-10 h-10 mx-auto mb-3 text-slate-600 group-hover:text-cyber-accent transition-colors" />
+              <p className="text-slate-300 font-medium">Arraste o arquivo ou clique para selecionar</p>
+              <p className="text-xs text-slate-600 mt-1">.xml (Burp Suite / OWASP ZAP) · .csv (Nessus)</p>
+            </div>
+
+            {loading && <p className="text-sm text-cyber-accent animate-pulse">Processando...</p>}
+            {error && (
+              <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3 w-full">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <p className="text-sm text-red-400">{error}</p>
+              </div>
+            )}
+
+            <div className="flex gap-3 text-xs text-slate-600">
+              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">Burp Suite XML</span>
+              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">OWASP ZAP XML</span>
+              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">Nessus CSV</span>
+            </div>
+          </div>
+        )}
+
+        {step === 'preview' && (
+          <>
+            {/* Toolbar */}
+            <div className="flex items-center gap-3 px-5 py-2.5 border-b border-cyber-border/50 bg-cyber-bg/20 shrink-0">
+              <span className="text-xs text-cyber-accent font-medium px-2 py-1 rounded bg-cyber-accent/10 border border-cyber-accent/20">
+                {source}
+              </span>
+              <span className="text-xs text-slate-500">{parsed.length} findings detectados</span>
+              <button
+                className="ml-auto flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200"
+                onClick={toggleAll}
+              >
+                {allChecked
+                  ? <CheckSquare className="w-3.5 h-3.5 text-cyber-accent" />
+                  : <Square className="w-3.5 h-3.5" />}
+                {allChecked ? 'Desmarcar todos' : 'Selecionar todos'}
+              </button>
+              <span className="text-xs text-slate-500">{selected.size} selecionados</span>
+            </div>
+
+            {/* List */}
+            <div className="flex-1 overflow-y-auto divide-y divide-cyber-border/20">
+              {parsed.map(f => (
+                <label
+                  key={f.id}
+                  className={`flex items-start gap-3 px-5 py-3 cursor-pointer hover:bg-cyber-card/40 transition-colors ${selected.has(f.id) ? 'bg-cyber-accent/3' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-cyan-400 mt-1 shrink-0"
+                    checked={selected.has(f.id)}
+                    onChange={() => toggleOne(f.id)}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${SEV_CLS[f.severity] || SEV_CLS.info}`}>
+                        {f.severity}
+                      </span>
+                      <span className="text-sm font-medium text-slate-200 truncate">{f.title}</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                      {f.targetName && <span className="font-mono truncate max-w-[200px]">{f.targetName}</span>}
+                      {f.url && f.url !== f.targetName && (
+                        <span className="font-mono truncate max-w-[220px] text-slate-600">{f.url}</span>
+                      )}
+                      {f.cves?.length > 0 && (
+                        <span className="text-cyber-accent/70">{f.cves.join(', ')}</span>
+                      )}
+                    </div>
+                    {f.description && (
+                      <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-1">{f.description}</p>
+                    )}
+                  </div>
+                </label>
+              ))}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3 border-t border-cyber-border flex items-center justify-between shrink-0">
+              <button
+                className="text-xs text-slate-500 hover:text-slate-300"
+                onClick={() => { setStep('upload'); setError('') }}
+              >
+                ← Voltar
+              </button>
+              <div className="flex gap-2">
+                <button onClick={onClose} className="btn-secondary text-sm">Cancelar</button>
+                <button
+                  onClick={doImport}
+                  disabled={selected.size === 0}
+                  className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Importar {selected.size} finding{selected.size !== 1 ? 's' : ''}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ── Main Findings component ───────────────────────────────────────────────────
 
 export default function Findings() {
@@ -478,6 +666,7 @@ export default function Findings() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [scopeFilter, setScopeFilter]   = useState('all')
   const [editing, setEditing]           = useState(null)
+  const [showImport, setShowImport]     = useState(false)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -526,6 +715,17 @@ export default function Findings() {
     setFindings(prev => prev.filter(f => f.id !== id))
   }
 
+  function handleImport(newFindings) {
+    const now = new Date().toISOString()
+    const items = newFindings.map(f => ({
+      ...f,
+      id: uid('fnd'),
+      createdAt: f.createdAt || now,
+      updatedAt: now,
+    }))
+    setFindings(prev => [...items, ...prev])
+  }
+
   // Stats
   const stats = useMemo(() => {
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
@@ -535,14 +735,23 @@ export default function Findings() {
 
   return (
     <>
+      {showImport && (
+        <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} />
+      )}
+
       <PageHeader
         icon={Bug}
         title="Findings"
         subtitle="Vulnerabilidades identificadas — suporte a CVE/CWE, NIST NVD, upload de evidências e contexto corporativo"
         actions={
-          <button onClick={startNew} className="btn-primary">
-            <Plus size={16} /> Novo finding
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5 text-sm">
+              <FileInput size={15} /> Import Scanner
+            </button>
+            <button onClick={startNew} className="btn-primary">
+              <Plus size={16} /> Novo finding
+            </button>
+          </div>
         }
       />
 

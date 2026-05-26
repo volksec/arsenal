@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Settings, Loader2, Check, AlertTriangle, Save,
-  Cpu, Trash2, Lock, Info, Target, Share2,
+  Cpu, Trash2, Lock, Info, Target, Share2, Bell,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 
@@ -134,6 +134,17 @@ export default function BackendSettings() {
     SLACK_WEBHOOK_URL: '',
   });
 
+  // Notifications section
+  const [notifications, setNotifications] = useState({
+    DISCORD_WEBHOOK_URL: '',
+    TELEGRAM_BOT_TOKEN: '',
+    TELEGRAM_CHAT_ID: '',
+    NOTIFY_ON_COMPLETE: true,
+    NOTIFY_ON_CRITICAL: true,
+  });
+  const [testingNotif, setTestingNotif] = useState(false);
+  const [notifTestResult, setNotifTestResult] = useState(null);
+
   const fetchSettings = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -184,6 +195,18 @@ export default function BackendSettings() {
           SLACK_WEBHOOK_URL:  igData.SLACK_WEBHOOK_URL  ?? '',
         });
       } catch (_) { /* not yet configured */ }
+
+      // Load notifications config
+      try {
+        const nfData = await rawGet('/api/notifications/config');
+        setNotifications({
+          DISCORD_WEBHOOK_URL: nfData.DISCORD_WEBHOOK_URL ?? '',
+          TELEGRAM_BOT_TOKEN:  nfData.TELEGRAM_BOT_TOKEN  ?? '',
+          TELEGRAM_CHAT_ID:    nfData.TELEGRAM_CHAT_ID    ?? '',
+          NOTIFY_ON_COMPLETE:  nfData.NOTIFY_ON_COMPLETE  ?? true,
+          NOTIFY_ON_CRITICAL:  nfData.NOTIFY_ON_CRITICAL  ?? true,
+        });
+      } catch (_) { /* not yet configured */ }
     } catch (err) {
       setError(err.message || 'Failed to load settings.');
     } finally {
@@ -228,6 +251,26 @@ export default function BackendSettings() {
 
   function setBP(k, v) { setBugPrograms((p) => ({ ...p, [k]: v })); }
   function setIG(k, v) { setIntegrations((p) => ({ ...p, [k]: v })); }
+  function setNF(k, v) { setNotifications((p) => ({ ...p, [k]: v })); }
+
+  async function testNotifications() {
+    setTestingNotif(true);
+    setNotifTestResult(null);
+    try {
+      await rawPut('/api/notifications/config', notifications);
+      const token = localStorage.getItem('pa::auth::token');
+      const res = await fetch(`${BASE_URL}/api/notifications/test`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await res.json().catch(() => ({}));
+      setNotifTestResult(data);
+    } catch (err) {
+      setNotifTestResult({ error: err.message });
+    } finally {
+      setTestingNotif(false);
+    }
+  }
 
   function setC(k, v) { setConcurrency((p) => ({ ...p, [k]: v })); }
   function setK(k, v) { setCleanup((p) => ({ ...p, [k]: v })); }
@@ -531,7 +574,81 @@ export default function BackendSettings() {
         </div>
       </Section>
 
-      {/* 6. System Info */}
+      {/* 6. Notifications */}
+      <Section
+        icon={Bell}
+        title="Notificações (Discord / Telegram)"
+        onSave={() => saveSectionRaw('notifications', notifications, '/api/notifications/config')}
+        saving={savingSection === 'notifications'}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Discord Webhook URL" hint="Webhook de canal Discord — notificações ao fim do pipeline">
+              <input
+                className="input w-full font-mono"
+                type="password"
+                value={notifications.DISCORD_WEBHOOK_URL}
+                onChange={(e) => setNF('DISCORD_WEBHOOK_URL', e.target.value)}
+                placeholder="https://discord.com/api/webhooks/..."
+                autoComplete="new-password"
+              />
+            </Field>
+            <Field label="Telegram Bot Token" hint="Token do bot criado via @BotFather">
+              <input
+                className="input w-full font-mono"
+                type="password"
+                value={notifications.TELEGRAM_BOT_TOKEN}
+                onChange={(e) => setNF('TELEGRAM_BOT_TOKEN', e.target.value)}
+                placeholder="1234567890:ABCdef..."
+                autoComplete="new-password"
+              />
+            </Field>
+            <Field label="Telegram Chat ID" hint="ID do chat/grupo (use @userinfobot para descobrir)">
+              <input
+                className="input w-full font-mono"
+                type="text"
+                value={notifications.TELEGRAM_CHAT_ID}
+                onChange={(e) => setNF('TELEGRAM_CHAT_ID', e.target.value)}
+                placeholder="-1001234567890"
+                autoComplete="off"
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <div className="flex items-center gap-3">
+              <Toggle
+                checked={notifications.NOTIFY_ON_COMPLETE ?? true}
+                onChange={(v) => setNF('NOTIFY_ON_COMPLETE', v)}
+              />
+              <span className="text-sm text-slate-300">Notificar ao concluir pipeline</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <Toggle
+                checked={notifications.NOTIFY_ON_CRITICAL ?? true}
+                onChange={(v) => setNF('NOTIFY_ON_CRITICAL', v)}
+              />
+              <span className="text-sm text-slate-300">Notificar em findings critical/high</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              className="btn-secondary text-sm flex items-center gap-1.5 py-1.5"
+              onClick={testNotifications}
+              disabled={testingNotif}
+            >
+              {testingNotif ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
+              Testar notificações
+            </button>
+            {notifTestResult && (
+              <span className="text-xs font-mono text-slate-400">
+                {Object.entries(notifTestResult).map(([k, v]) => `${k}: ${v}`).join(' | ')}
+              </span>
+            )}
+          </div>
+        </div>
+      </Section>
+
+      {/* 7. System Info */}
       <Section icon={Info} title="System Information">
         {settings ? (
           <div>

@@ -267,6 +267,10 @@ async function aiChat(messages, context = null) {
   return request('POST', '/api/ai/chat', { messages, context });
 }
 
+async function aiGenerateReport(findings, target = null, report_type = 'pentest', language = 'pt') {
+  return request('POST', '/api/ai/generate-report', { findings, target, report_type, language });
+}
+
 // PDF export
 async function pdfStatus() {
   return request('GET', '/api/pdf/status');
@@ -343,6 +347,19 @@ async function getProgramsConfig() {
 
 async function updateProgramsConfig(data) {
   return request('PUT', '/api/programs/config', data);
+}
+
+// Notifications
+async function getNotificationsConfig() {
+  return request('GET', '/api/notifications/config');
+}
+
+async function updateNotificationsConfig(data) {
+  return request('PUT', '/api/notifications/config', data);
+}
+
+async function testNotifications() {
+  return request('POST', '/api/notifications/test');
 }
 
 // SysReptor
@@ -442,6 +459,7 @@ export const api = {
   getAiConfig,
   updateAiConfig,
   aiChat,
+  aiGenerateReport,
   pdfStatus,
   exportReportPDF,
   ocrStatus,
@@ -457,6 +475,9 @@ export const api = {
   getBugcrowdPrograms,
   getProgramsConfig,
   updateProgramsConfig,
+  getNotificationsConfig,
+  updateNotificationsConfig,
+  testNotifications,
   sysreptorStatus,
   getSysreptorConfig,
   updateSysreptorConfig,

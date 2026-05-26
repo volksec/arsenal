@@ -159,6 +159,23 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     context: Optional[str] = None
 
+class FindingSummary(BaseModel):
+    title: str
+    severity: str
+    url: Optional[str] = None
+    description: Optional[str] = None
+    remediation: Optional[str] = None
+    cvss: Optional[str] = None
+    cves: list[str] = []
+    cwes: list[str] = []
+    vulnType: Optional[str] = None
+
+class GenerateReportRequest(BaseModel):
+    findings: list[FindingSummary]
+    target: Optional[str] = None
+    report_type: str = "pentest"  # pentest | bugbounty | executive
+    language: str = "pt"  # pt | en
+
 class AIConfigUpdate(BaseModel):
     provider:      Optional[str] = None
     anthropic_key: Optional[str] = None
@@ -318,3 +335,88 @@ async def ai_chat(
         raise HTTPException(502, detail=f"Erro de conexão com {provider}: {exc}") from exc
 
     return {"reply": reply}
+
+
+@ai_router.post("/generate-report")
+async def ai_generate_report(
+    req: GenerateReportRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    """Generate a structured pentest / bug-bounty / executive report from a list of findings."""
+    cfg = _load_config()
+    provider = cfg.get("provider", "anthropic")
+    model    = cfg.get("model", _DEFAULT_MODELS.get(provider, ""))
+    key_map  = {
+        "anthropic": cfg.get("anthropic_key", ""),
+        "openai":    cfg.get("openai_key", ""),
+        "deepseek":  cfg.get("deepseek_key", ""),
+    }
+    key = key_map.get(provider, "").strip()
+
+    if provider != "ollama" and not key:
+        raise HTTPException(
+            503,
+            detail="Configure um provider de IA nas configurações do AI Assistant para usar a geração de relatório.",
+        )
+
+    if not req.findings:
+        raise HTTPException(400, detail="Lista de findings vazia.")
+
+    type_label = {"pentest": "Penetration Test", "bugbounty": "Bug Bounty", "executive": "Executive Summary"}.get(req.report_type, "Security")
+    lang_instruction = "Responda APENAS em português do Brasil." if req.language == "pt" else "Respond ONLY in English."
+
+    findings_text = "\n".join([
+        f"[{i+1}] {f.severity.upper()} — {f.title}"
+        + (f"\n   URL: {f.url}" if f.url else "")
+        + (f"\n   Tipo: {f.vulnType}" if f.vulnType else "")
+        + (f"\n   CVSS: {f.cvss}" if f.cvss else "")
+        + (f"\n   CVEs: {', '.join(f.cves)}" if f.cves else "")
+        + (f"\n   CWEs: {', '.join(f.cwes)}" if f.cwes else "")
+        + (f"\n   Descrição: {f.description[:300]}..." if f.description and len(f.description) > 300 else (f"\n   Descrição: {f.description}" if f.description else ""))
+        + (f"\n   Remediação: {f.remediation[:200]}..." if f.remediation and len(f.remediation) > 200 else (f"\n   Remediação: {f.remediation}" if f.remediation else ""))
+        for i, f in enumerate(req.findings)
+    ])
+
+    target_info = f"Alvo: {req.target}\n" if req.target else ""
+
+    prompt = f"""{lang_instruction}
+
+Você é um especialista em segurança ofensiva criando um relatório técnico profissional de {type_label}.
+
+{target_info}Findings identificados ({len(req.findings)} total):
+{findings_text}
+
+Gere um relatório {type_label} completo em formato Markdown com as seguintes seções:
+
+{"## 1. Sumário Executivo" if req.report_type != "executive" else "## Sumário Executivo"}
+{"## 2. Escopo e Metodologia" if req.report_type == "pentest" else ""}
+{"## 2. Resumo de Achados" if req.report_type == "bugbounty" else "## Principais Riscos Identificados" if req.report_type == "executive" else ""}
+{"## 3. Findings Detalhados" if req.report_type != "executive" else "## Recomendações Estratégicas"}
+{"## 4. Análise de Risco" if req.report_type != "executive" else ""}
+{"## 5. Recomendações e Remediação" if req.report_type != "executive" else ""}
+
+Para cada finding detalhado inclua: título, severidade, descrição técnica, impacto ao negócio, evidência/PoC resumido, e recomendação de remediação.
+Use tabelas para resumos de severidade quando aplicável.
+Seja técnico, conciso e profissional.
+"""
+
+    messages = [{"role": "user", "content": prompt}]
+
+    try:
+        if provider == "anthropic":
+            report_md = await _call_anthropic(key, model, messages)
+        elif provider == "openai":
+            report_md = await _call_openai_compat(OPENAI_URL, key, model, messages, "OpenAI")
+        elif provider == "deepseek":
+            report_md = await _call_openai_compat(DEEPSEEK_URL, key, model, messages, "DeepSeek")
+        elif provider == "ollama":
+            ollama_url = cfg.get("ollama_url", "http://localhost:11434")
+            report_md = await _call_ollama(ollama_url, model, messages)
+        else:
+            raise HTTPException(400, detail=f"Provider desconhecido: {provider}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, detail=f"Erro ao gerar relatório: {exc}") from exc
+
+    return {"report": report_md, "provider": provider, "model": model}
