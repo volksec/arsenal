@@ -420,3 +420,84 @@ Seja técnico, conciso e profissional.
         raise HTTPException(502, detail=f"Erro ao gerar relatório: {exc}") from exc
 
     return {"report": report_md, "provider": provider, "model": model}
+
+
+# ---------------------------------------------------------------------------
+# POST /triage — suggest severity, CWE, remediation for a finding
+# ---------------------------------------------------------------------------
+
+class TriageRequest(BaseModel):
+    title: str
+    description: str = ""
+    url: str = ""
+    scope: str = "web"
+
+
+@ai_router.post("/triage")
+async def ai_triage(
+    req: TriageRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    """Analyse a finding's title+description and suggest severity, CWE, and remediation."""
+    cfg = _load_config()
+    provider = cfg.get("provider", "anthropic")
+    model    = cfg.get("model", _DEFAULT_MODELS.get(provider, ""))
+    key_map  = {
+        "anthropic": cfg.get("anthropic_key", ""),
+        "openai":    cfg.get("openai_key", ""),
+        "deepseek":  cfg.get("deepseek_key", ""),
+    }
+    key = key_map.get(provider, "").strip()
+    if provider != "ollama" and not key:
+        raise HTTPException(503, detail="AI Assistant não configurado. Adicione uma chave API nas configurações.")
+
+    prompt = f"""Você é um especialista em segurança ofensiva. Analise o finding abaixo e responda SOMENTE em JSON válido, sem markdown, sem explicações extras.
+
+Finding:
+- Título: {req.title}
+- Scope: {req.scope}
+- URL: {req.url or "N/A"}
+- Descrição: {req.description[:800] if req.description else "N/A"}
+
+Responda com este JSON exato:
+{{
+  "severity": "critical|high|medium|low|info",
+  "cvss_estimate": "número de 0.0 a 10.0",
+  "cwe": ["CWE-XXX", ...],
+  "vuln_type": "nome do tipo de vulnerabilidade",
+  "impact": "1-2 frases sobre impacto técnico e de negócio",
+  "remediation": "3-5 passos concretos de remediação",
+  "confidence": "high|medium|low"
+}}"""
+
+    messages = [{"role": "user", "content": prompt}]
+
+    try:
+        if provider == "anthropic":
+            raw = await _call_anthropic(key, model, messages)
+        elif provider == "openai":
+            raw = await _call_openai_compat(OPENAI_URL, key, model, messages, "OpenAI")
+        elif provider == "deepseek":
+            raw = await _call_openai_compat(DEEPSEEK_URL, key, model, messages, "DeepSeek")
+        elif provider == "ollama":
+            ollama_url = cfg.get("ollama_url", "http://localhost:11434")
+            raw = await _call_ollama(ollama_url, model, messages)
+        else:
+            raise HTTPException(400, detail=f"Provider desconhecido: {provider}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, detail=f"Erro ao chamar AI: {exc}") from exc
+
+    # Parse JSON from response
+    import json as _json
+    import re as _re
+    try:
+        # Strip markdown code fences if present
+        clean = _re.sub(r"```(?:json)?|```", "", raw).strip()
+        result = _json.loads(clean)
+    except Exception:
+        # Return raw text if JSON parse fails
+        return {"raw": raw, "parse_error": True, "provider": provider}
+
+    return {**result, "provider": provider, "model": model}

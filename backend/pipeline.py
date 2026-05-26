@@ -26,17 +26,19 @@ PIPELINE_STEPS = [
     "screenshot",
     "web_discovery",
     "port_scan_nmap",
+    "subdomain_takeover",
     "vuln_scan_nuclei",
     "vuln_scan_nikto",
 ]
 
 STEP_WEIGHTS: dict[str, int] = {
-    "subdomain_enum": 15,
-    "dns_probe": 10,
-    "http_probe": 15,
-    "screenshot": 10,
-    "web_discovery": 10,
-    "port_scan_nmap": 15,
+    "subdomain_enum": 14,
+    "dns_probe": 9,
+    "http_probe": 13,
+    "screenshot": 9,
+    "web_discovery": 9,
+    "port_scan_nmap": 13,
+    "subdomain_takeover": 8,
     "vuln_scan_nuclei": 15,
     "vuln_scan_nikto": 10,
 }
@@ -735,6 +737,152 @@ async def run_nmap(
 
 
 # ---------------------------------------------------------------------------
+# Step: subdomain_takeover
+# ---------------------------------------------------------------------------
+
+# CNAME fingerprints → service name (known takeover-vulnerable services)
+_TAKEOVER_FINGERPRINTS: dict[str, str] = {
+    "amazonaws.com": "AWS S3",
+    "s3.amazonaws.com": "AWS S3",
+    "elasticbeanstalk.com": "AWS Elastic Beanstalk",
+    "cloudfront.net": "AWS CloudFront",
+    "github.io": "GitHub Pages",
+    "github.com": "GitHub Pages",
+    "herokussl.com": "Heroku",
+    "herokudns.com": "Heroku",
+    "herokuapp.com": "Heroku",
+    "azurewebsites.net": "Azure Web App",
+    "cloudapp.azure.com": "Azure Cloud",
+    "trafficmanager.net": "Azure Traffic Manager",
+    "zendesk.com": "Zendesk",
+    "wpengine.com": "WP Engine",
+    "ghost.io": "Ghost",
+    "tumblr.com": "Tumblr",
+    "fastly.net": "Fastly",
+    "pantheonsite.io": "Pantheon",
+    "myshopify.com": "Shopify",
+    "bitbucket.io": "Bitbucket",
+    "netlify.app": "Netlify",
+    "netlify.com": "Netlify",
+    "surge.sh": "Surge",
+    "readme.io": "ReadMe",
+    "uservoice.com": "UserVoice",
+    "statuspage.io": "Statuspage",
+    "webflow.io": "Webflow",
+    "cargo.site": "Cargo",
+    "launchrock.com": "Launchrock",
+    "feedpress.me": "Feedpress",
+}
+
+
+async def run_subdomain_takeover(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    subs_file = os.path.join(outdir, "subdomains.txt")
+    if not os.path.exists(subs_file):
+        log_fn("[takeover] No subdomains.txt, skipping", "WARNING")
+        return {"takeover_candidates": 0}
+
+    subs = _read_lines(subs_file)
+    if not subs:
+        return {"takeover_candidates": 0}
+
+    candidates: list[dict] = []
+    dig_available = bool(_tool("dig"))
+
+    async def _resolve_cname(subdomain: str) -> str:
+        """Return CNAME target for subdomain, empty string if NXDOMAIN or error."""
+        if dig_available:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "dig", "+short", "CNAME", subdomain,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
+                return out.decode("utf-8", errors="replace").strip().rstrip(".")
+            except Exception:
+                return ""
+        # Fallback: Python socket getfqdn (less reliable for CNAME)
+        try:
+            import socket
+            fqdn = await asyncio.get_event_loop().run_in_executor(None, socket.getfqdn, subdomain)
+            return fqdn if fqdn != subdomain else ""
+        except Exception:
+            return ""
+
+    async def _check_nxdomain(subdomain: str) -> bool:
+        """Return True if subdomain resolves to NXDOMAIN (dangling DNS)."""
+        if dig_available:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "dig", "+short", subdomain,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
+                return not out.decode("utf-8", errors="replace").strip()
+            except Exception:
+                return False
+        return False
+
+    log_fn(f"[takeover] Checking {len(subs)} subdomains for takeover candidates...", "INFO")
+
+    # Process in chunks to avoid hammering DNS
+    chunk_size = 10
+    for i in range(0, min(len(subs), 200), chunk_size):
+        if cancel_flag.get(job_id):
+            break
+        chunk = subs[i:i + chunk_size]
+        tasks = [_resolve_cname(s) for s in chunk]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for sub, cname in zip(chunk, results):
+            if isinstance(cname, Exception) or not cname:
+                continue
+            cname_lower = cname.lower()
+            for fingerprint, service in _TAKEOVER_FINGERPRINTS.items():
+                if fingerprint in cname_lower:
+                    # Check if the target actually resolves (NXDOMAIN = takeover possible)
+                    nxdomain = await _check_nxdomain(sub)
+                    candidates.append({
+                        "subdomain": sub,
+                        "cname": cname,
+                        "service": service,
+                        "nxdomain": nxdomain,
+                        "risk": "high" if nxdomain else "medium",
+                    })
+                    log_fn(
+                        f"[takeover] {'⚠️ NXDOMAIN' if nxdomain else 'CNAME'} candidate: "
+                        f"{sub} → {cname} ({service})",
+                        "WARNING" if nxdomain else "INFO",
+                    )
+                    break
+
+    # Save results
+    out_file = os.path.join(outdir, "takeover_candidates.json")
+    try:
+        with open(out_file, "w", encoding="utf-8") as f:
+            import json as _json
+            _json.dump(candidates, f, indent=2)
+    except Exception as exc:
+        log_fn(f"[takeover] Failed to write results: {exc}", "WARNING")
+
+    high_risk = sum(1 for c in candidates if c["risk"] == "high")
+    log_fn(
+        f"[takeover] Done. Candidates: {len(candidates)} "
+        f"(high risk / NXDOMAIN: {high_risk})",
+        "INFO",
+    )
+    return {"takeover_candidates": len(candidates), "takeover_high_risk": high_risk}
+
+
+# ---------------------------------------------------------------------------
 # Main pipeline runner
 # ---------------------------------------------------------------------------
 
@@ -745,6 +893,7 @@ STEP_FUNCTIONS = {
     "screenshot": run_screenshot,
     "web_discovery": run_web_discovery,
     "port_scan_nmap": run_nmap,
+    "subdomain_takeover": run_subdomain_takeover,
     "vuln_scan_nuclei": run_vuln_nuclei,
     "vuln_scan_nikto": run_vuln_nikto,
 }

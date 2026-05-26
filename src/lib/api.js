@@ -271,6 +271,15 @@ async function aiGenerateReport(findings, target = null, report_type = 'pentest'
   return request('POST', '/api/ai/generate-report', { findings, target, report_type, language });
 }
 
+async function aiTriage(title, description = '', url = '', scope = 'web') {
+  return request('POST', '/api/ai/triage', { title, description, url, scope });
+}
+
+// SSL/TLS
+async function sslAnalyze(host, port = 443) {
+  return request('POST', '/api/ssl/analyze', { host, port });
+}
+
 // PDF export
 async function pdfStatus() {
   return request('GET', '/api/pdf/status');
@@ -460,6 +469,8 @@ export const api = {
   updateAiConfig,
   aiChat,
   aiGenerateReport,
+  aiTriage,
+  sslAnalyze,
   pdfStatus,
   exportReportPDF,
   ocrStatus,

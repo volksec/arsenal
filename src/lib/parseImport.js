@@ -309,6 +309,230 @@ export function parseNessusCsv(csvString) {
   return findings
 }
 
+// ── OpenVAS / GVM XML ─────────────────────────────────────────────────────────
+
+const OPENVAS_SEV_MAP = { High: 'high', Medium: 'medium', Low: 'low', Log: 'info', Alarm: 'info' }
+
+export function parseOpenVasXml(xmlString) {
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(xmlString, 'text/xml')
+  const results = Array.from(doc.querySelectorAll('result'))
+  if (!results.length) throw new Error('Nenhum resultado encontrado no XML do OpenVAS/GVM')
+
+  return results.map(r => {
+    const name     = getText(r, 'name')
+    const host     = getText(r, 'host') || getText(r, 'ip')
+    const port     = getText(r, 'port')
+    const threat   = getText(r, 'threat')
+    const severity = OPENVAS_SEV_MAP[threat] || normSev(getText(r, 'severity'))
+    const desc     = getText(r, 'description')
+    const solution = getText(r, 'solution')
+
+    // NVT info
+    const nvtEl  = r.querySelector('nvt')
+    const cveRaw = nvtEl ? getText(nvtEl, 'cve') : ''
+    const cves   = cveRaw ? cveRaw.split(/[\s,]+/).filter(c => /^CVE-\d{4}-\d+$/i.test(c)).map(c => c.toUpperCase()) : []
+    const cvss   = nvtEl ? getText(nvtEl, 'cvss_base') : ''
+    const refs   = nvtEl ? getText(nvtEl, 'xref') : ''
+    const oid    = nvtEl ? (nvtEl.getAttribute('oid') || '') : ''
+
+    const url = host ? `${host}${port && port !== 'general/tcp' ? ':' + port.replace('/tcp','').replace('/udp','') : ''}` : ''
+
+    return {
+      id: uid('imp'),
+      title: name || 'OpenVAS Finding',
+      scope: 'infra',
+      severity,
+      status: 'open',
+      url,
+      affectedComponent: `${host}${port ? ':' + port : ''}`,
+      description: desc,
+      remediation: solution,
+      references: refs,
+      reproSteps: '',
+      impact: '',
+      cvss,
+      cves,
+      cwes: [],
+      vulnType: name || '',
+      vulnTypeCustom: '',
+      environment: 'prod',
+      pocImages: [],
+      notes: `Importado do OpenVAS/GVM\nHost: ${host} | OID: ${oid}`,
+      targetId: '',
+      targetName: host,
+      request: '',
+      response: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      _source: 'openvas',
+    }
+  })
+}
+
+// ── Semgrep JSON ──────────────────────────────────────────────────────────────
+
+const SEMGREP_SEV_MAP = { ERROR: 'high', WARNING: 'medium', INFO: 'low', NOTE: 'info' }
+
+export function parseSemgrepJson(jsonString) {
+  let data
+  try { data = JSON.parse(jsonString) } catch { throw new Error('JSON inválido para Semgrep') }
+  const results = data.results || data
+  if (!Array.isArray(results) || !results.length) throw new Error('Nenhum resultado Semgrep encontrado')
+
+  return results.map(r => {
+    const extra    = r.extra || {}
+    const meta     = extra.metadata || {}
+    const checkId  = r.check_id || ''
+    const title    = meta.message || checkId.split('.').pop() || 'Semgrep Finding'
+    const rawSev   = (extra.severity || meta.severity || 'WARNING').toUpperCase()
+    const severity = SEMGREP_SEV_MAP[rawSev] || 'medium'
+    const message  = extra.message || ''
+    const path     = r.path || ''
+    const line     = r.start?.line || ''
+    const cweRaw   = [].concat(meta.cwe || [])
+    const cwes     = cweRaw.map(c => String(c).match(/CWE-\d+/i)?.[0] || '').filter(Boolean)
+    const cvss     = meta.cvss ? String(meta.cvss) : ''
+    const fix      = extra.fix || meta.fix || ''
+
+    return {
+      id: uid('imp'),
+      title,
+      scope: 'web',
+      severity,
+      status: 'open',
+      url: path + (line ? `:${line}` : ''),
+      affectedComponent: path,
+      description: message,
+      remediation: fix,
+      references: [].concat(meta.references || []).join('\n'),
+      reproSteps: `Arquivo: ${path}\nLinha: ${line}\nRegra: ${checkId}`,
+      impact: meta.impact || '',
+      cvss,
+      cves: [],
+      cwes,
+      vulnType: checkId.split('.').slice(-2).join(' / ') || title,
+      vulnTypeCustom: '',
+      environment: 'dev',
+      pocImages: [],
+      notes: `Importado do Semgrep\nRegra: ${checkId}`,
+      targetId: '',
+      targetName: path.split('/')[0] || '',
+      request: '',
+      response: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      _source: 'semgrep',
+    }
+  })
+}
+
+// ── Trivy JSON ────────────────────────────────────────────────────────────────
+
+const TRIVY_SEV_MAP = { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'low', UNKNOWN: 'info' }
+
+export function parseTrivyJson(jsonString) {
+  let data
+  try { data = JSON.parse(jsonString) } catch { throw new Error('JSON inválido para Trivy') }
+
+  // Trivy schema: { Results: [{ Target, Vulnerabilities: [...] }] }
+  const results = data.Results || data.results || []
+  if (!Array.isArray(results)) throw new Error('Formato Trivy inválido')
+
+  const findings = []
+  for (const result of results) {
+    const targetName = result.Target || ''
+    for (const vuln of (result.Vulnerabilities || [])) {
+      const sev = TRIVY_SEV_MAP[(vuln.Severity || '').toUpperCase()] || 'medium'
+      const cves = vuln.VulnerabilityID && /^CVE-/i.test(vuln.VulnerabilityID)
+        ? [vuln.VulnerabilityID.toUpperCase()] : []
+      const cvss = vuln.CVSS
+        ? String(Object.values(vuln.CVSS)[0]?.V3Score || Object.values(vuln.CVSS)[0]?.V2Score || '')
+        : ''
+
+      findings.push({
+        id: uid('imp'),
+        title: vuln.Title || vuln.VulnerabilityID || 'Trivy Finding',
+        scope: 'infra',
+        severity: sev,
+        status: 'open',
+        url: targetName,
+        affectedComponent: `${vuln.PkgName || ''}@${vuln.InstalledVersion || ''}`,
+        description: vuln.Description || '',
+        remediation: vuln.FixedVersion ? `Atualizar para versão ${vuln.FixedVersion}` : '',
+        references: (vuln.References || []).slice(0, 3).join('\n'),
+        reproSteps: `Package: ${vuln.PkgName} ${vuln.InstalledVersion}\nFixed: ${vuln.FixedVersion || 'N/A'}`,
+        impact: '',
+        cvss,
+        cves,
+        cwes: [],
+        vulnType: 'CVE Exploitation',
+        vulnTypeCustom: '',
+        environment: 'prod',
+        pocImages: [],
+        notes: `Importado do Trivy\nAlvo: ${targetName}`,
+        targetId: '',
+        targetName,
+        request: '',
+        response: '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        _source: 'trivy',
+      })
+    }
+  }
+
+  if (!findings.length) throw new Error('Nenhuma vulnerabilidade Trivy encontrada')
+  return findings
+}
+
+// ── Grype JSON ────────────────────────────────────────────────────────────────
+
+export function parseGrypeJson(jsonString) {
+  let data
+  try { data = JSON.parse(jsonString) } catch { throw new Error('JSON inválido para Grype') }
+  const matches = data.matches || []
+  if (!matches.length) throw new Error('Nenhum match Grype encontrado')
+
+  return matches.map(m => {
+    const vuln    = m.vulnerability || {}
+    const art     = m.artifact || {}
+    const sev     = TRIVY_SEV_MAP[(vuln.severity || '').toUpperCase()] || 'medium'
+    const cves    = vuln.id && /^CVE-/i.test(vuln.id) ? [vuln.id.toUpperCase()] : []
+    const cvss    = vuln.cvss ? String(vuln.cvss[0]?.metrics?.baseScore || '') : ''
+
+    return {
+      id: uid('imp'),
+      title: vuln.id || 'Grype Finding',
+      scope: 'infra',
+      severity: sev,
+      status: 'open',
+      url: art.locations?.[0]?.path || '',
+      affectedComponent: `${art.name || ''}@${art.version || ''}`,
+      description: vuln.description || '',
+      remediation: vuln.fix?.versions?.length ? `Fix: ${vuln.fix.versions.join(', ')}` : '',
+      references: (vuln.urls || []).slice(0, 3).join('\n'),
+      reproSteps: `Package: ${art.name} ${art.version}\nType: ${art.type || ''}`,
+      impact: '',
+      cvss,
+      cves,
+      cwes: [],
+      vulnType: 'CVE Exploitation',
+      vulnTypeCustom: '',
+      environment: 'prod',
+      pocImages: [],
+      notes: `Importado do Grype\nPackage: ${art.name}@${art.version}`,
+      targetId: '',
+      targetName: art.name || '',
+      request: '',
+      response: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      _source: 'grype',
+    }
+  })
+}
+
 // ── Auto-detect format ────────────────────────────────────────────────────────
 
 export function detectAndParse(content, filename = '') {
@@ -320,6 +544,31 @@ export function detectAndParse(content, filename = '') {
     return { source: 'Nessus CSV', findings: parseNessusCsv(content) }
   }
 
+  // JSON — detect by structure
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(content)
+      // Trivy
+      if (parsed.Results || parsed.results) {
+        const r = parsed.Results || parsed.results
+        if (Array.isArray(r) && r[0]?.Vulnerabilities !== undefined) {
+          return { source: 'Trivy JSON', findings: parseTrivyJson(content) }
+        }
+      }
+      // Grype
+      if (parsed.matches && Array.isArray(parsed.matches) && parsed.matches[0]?.vulnerability) {
+        return { source: 'Grype JSON', findings: parseGrypeJson(content) }
+      }
+      // Semgrep
+      if (parsed.results && Array.isArray(parsed.results) && parsed.results[0]?.check_id !== undefined) {
+        return { source: 'Semgrep JSON', findings: parseSemgrepJson(content) }
+      }
+      if (Array.isArray(parsed) && parsed[0]?.check_id !== undefined) {
+        return { source: 'Semgrep JSON', findings: parseSemgrepJson(content) }
+      }
+    } catch (_) {}
+  }
+
   // XML — detect by root element
   if (trimmed.startsWith('<')) {
     if (/<issues[\s>]/.test(trimmed) || trimmed.includes('<issue>')) {
@@ -328,7 +577,10 @@ export function detectAndParse(content, filename = '') {
     if (/OWASPZAPReport/i.test(trimmed) || trimmed.includes('<alertitem>')) {
       return { source: 'OWASP ZAP XML', findings: parseZapXml(content) }
     }
+    if (/report.*openvas|gvm|omp/i.test(trimmed) || trimmed.includes('<nvt ') || trimmed.includes('<result>')) {
+      return { source: 'OpenVAS XML', findings: parseOpenVasXml(content) }
+    }
   }
 
-  throw new Error('Formato não reconhecido. Suportados: Burp Suite XML, OWASP ZAP XML, Nessus CSV.')
+  throw new Error('Formato não reconhecido. Suportados: Burp Suite XML, OWASP ZAP XML, Nessus CSV, OpenVAS XML, Trivy JSON, Grype JSON, Semgrep JSON.')
 }

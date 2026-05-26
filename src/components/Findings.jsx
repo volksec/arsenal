@@ -3,13 +3,15 @@ import {
   Bug, Plus, Trash2, Edit3, X, Search, ExternalLink, Upload, Image,
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
-  AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square
+  AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square,
+  Sparkles, Loader2
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { uid, formatDate, SEVERITY, STATUS } from '../lib/utils.js'
 import NistCard from './NistCard.jsx'
 import { detectAndParse } from '../lib/parseImport.js'
+import { api } from '../lib/api.js'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -667,6 +669,8 @@ export default function Findings() {
   const [scopeFilter, setScopeFilter]   = useState('all')
   const [editing, setEditing]           = useState(null)
   const [showImport, setShowImport]     = useState(false)
+  const [triaging, setTriaging]         = useState(false)
+  const [triageError, setTriageError]   = useState('')
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -1066,11 +1070,38 @@ function OcrSection({ pocImages, onInsertText }) {
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
 function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
-  const [activeTab, setActiveTab]   = useState('basic')   // basic | technical | evidence | notes
+  const [activeTab, setActiveTab]   = useState('basic')
   const [showNistAll, setShowNistAll] = useState(false)
+  const [triaging, setTriaging]     = useState(false)
+  const [triageError, setTriageError] = useState('')
 
   function upd(patch) {
     setEditing(prev => ({ ...prev, ...patch }))
+  }
+
+  async function runTriage() {
+    if (!editing.title) return
+    setTriaging(true)
+    setTriageError('')
+    try {
+      const result = await api.aiTriage(editing.title, editing.description, editing.url, editing.scope)
+      if (result.parse_error) { setTriageError('AI não retornou JSON válido. Tente novamente.'); return }
+      const patch = {}
+      if (result.severity) patch.severity = result.severity
+      if (result.cwe?.length) patch.cwes = result.cwe.filter(c => /^CWE-\d+$/i.test(c))
+      if (result.cvss_estimate && !editing.cvss) patch.cvss = String(result.cvss_estimate)
+      if (result.vuln_type && !editing.vulnType) {
+        patch.vulnType = 'Custom'
+        patch.vulnTypeCustom = result.vuln_type
+      }
+      if (result.impact && !editing.impact) patch.impact = result.impact
+      if (result.remediation && !editing.remediation) patch.remediation = result.remediation
+      upd(patch)
+    } catch (err) {
+      setTriageError(err.message?.includes('configurado') ? 'AI Assistant não configurado.' : (err.message || 'Erro'))
+    } finally {
+      setTriaging(false)
+    }
   }
 
   const cves      = editing.cves      ?? []
@@ -1154,10 +1185,23 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Severidade</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="label mb-0">Severidade</label>
+                    <button
+                      type="button"
+                      onClick={runTriage}
+                      disabled={triaging || !editing.title}
+                      title="Deixar a IA sugerir severidade, CWE e remediação com base no título e descrição"
+                      className="flex items-center gap-1 text-[10px] text-cyber-accent hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {triaging ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                      {triaging ? 'Analisando…' : 'Sugerir com IA'}
+                    </button>
+                  </div>
                   <select className="input" value={editing.severity} onChange={e => upd({ severity: e.target.value })}>
                     {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                   </select>
+                  {triageError && <p className="text-[10px] text-red-400 mt-1">{triageError}</p>}
                 </div>
                 <div>
                   <label className="label">Status</label>

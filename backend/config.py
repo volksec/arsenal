@@ -64,12 +64,21 @@ class Settings(BaseSettings):
     SYSREPTOR_URL: str = ""
     SYSREPTOR_API_TOKEN: str = ""
 
-    # Notifications (Discord / Telegram)
+    # Notifications (Discord / Telegram / Email)
     DISCORD_WEBHOOK_URL: str = ""
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_CHAT_ID: str = ""
     NOTIFY_ON_COMPLETE: bool = True
     NOTIFY_ON_CRITICAL: bool = True
+
+    # SMTP Email
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASS: str = ""
+    SMTP_FROM: str = ""
+    SMTP_TO: str = ""
+    SMTP_TLS: bool = True
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

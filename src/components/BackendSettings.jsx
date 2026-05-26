@@ -141,6 +141,13 @@ export default function BackendSettings() {
     TELEGRAM_CHAT_ID: '',
     NOTIFY_ON_COMPLETE: true,
     NOTIFY_ON_CRITICAL: true,
+    SMTP_HOST: '',
+    SMTP_PORT: 587,
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    SMTP_FROM: '',
+    SMTP_TO: '',
+    SMTP_TLS: true,
   });
   const [testingNotif, setTestingNotif] = useState(false);
   const [notifTestResult, setNotifTestResult] = useState(null);
@@ -205,6 +212,13 @@ export default function BackendSettings() {
           TELEGRAM_CHAT_ID:    nfData.TELEGRAM_CHAT_ID    ?? '',
           NOTIFY_ON_COMPLETE:  nfData.NOTIFY_ON_COMPLETE  ?? true,
           NOTIFY_ON_CRITICAL:  nfData.NOTIFY_ON_CRITICAL  ?? true,
+          SMTP_HOST:           nfData.SMTP_HOST  ?? '',
+          SMTP_PORT:           nfData.SMTP_PORT  ?? 587,
+          SMTP_USER:           nfData.SMTP_USER  ?? '',
+          SMTP_PASS:           nfData.SMTP_PASS  ?? '',
+          SMTP_FROM:           nfData.SMTP_FROM  ?? '',
+          SMTP_TO:             nfData.SMTP_TO    ?? '',
+          SMTP_TLS:            nfData.SMTP_TLS   ?? true,
         });
       } catch (_) { /* not yet configured */ }
     } catch (err) {
@@ -613,6 +627,40 @@ export default function BackendSettings() {
                 autoComplete="off"
               />
             </Field>
+          </div>
+
+          <div className="border-t border-cyber-border/40 pt-3 mt-1">
+            <p className="text-xs text-slate-500 mb-3">Email SMTP (opcional)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="SMTP Host" hint="Servidor de envio (ex: smtp.gmail.com)">
+                <input className="input w-full" type="text" value={notifications.SMTP_HOST}
+                  onChange={(e) => setNF('SMTP_HOST', e.target.value)} placeholder="smtp.gmail.com" autoComplete="off" />
+              </Field>
+              <Field label="Porta">
+                <input className="input w-full" type="number" value={notifications.SMTP_PORT}
+                  onChange={(e) => setNF('SMTP_PORT', parseInt(e.target.value, 10))} placeholder="587" />
+              </Field>
+              <Field label="Usuário SMTP">
+                <input className="input w-full" type="text" value={notifications.SMTP_USER}
+                  onChange={(e) => setNF('SMTP_USER', e.target.value)} placeholder="you@gmail.com" autoComplete="off" />
+              </Field>
+              <Field label="Senha / App Password">
+                <input className="input w-full font-mono" type="password" value={notifications.SMTP_PASS}
+                  onChange={(e) => setNF('SMTP_PASS', e.target.value)} placeholder="••••••••••••••••" autoComplete="new-password" />
+              </Field>
+              <Field label="From (remetente)">
+                <input className="input w-full" type="text" value={notifications.SMTP_FROM}
+                  onChange={(e) => setNF('SMTP_FROM', e.target.value)} placeholder="pentest@yourorg.com" autoComplete="off" />
+              </Field>
+              <Field label="To (destinatário)" hint="Email que receberá os alertas">
+                <input className="input w-full" type="text" value={notifications.SMTP_TO}
+                  onChange={(e) => setNF('SMTP_TO', e.target.value)} placeholder="team@yourorg.com" autoComplete="off" />
+              </Field>
+            </div>
+            <div className="flex items-center gap-3 mt-3">
+              <Toggle checked={notifications.SMTP_TLS ?? true} onChange={(v) => setNF('SMTP_TLS', v)} />
+              <span className="text-sm text-slate-300">Usar STARTTLS / TLS (recomendado)</span>
+            </div>
           </div>
           <div className="flex flex-wrap gap-4">
             <div className="flex items-center gap-3">

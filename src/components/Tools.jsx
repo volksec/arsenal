@@ -8,6 +8,7 @@ import HashTool from './tools/HashTool.jsx'
 import HeaderAnalyzer from './tools/HeaderAnalyzer.jsx'
 import UuidGenerator from './tools/UuidGenerator.jsx'
 import CpfGenerator from './tools/CpfGenerator.jsx'
+import SslTlsAnalyzer from './tools/SslTlsAnalyzer.jsx'
 
 const TABS = [
   { id: 'cvss',    label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -15,8 +16,9 @@ const TABS = [
   { id: 'jwt',     label: 'JWT Decoder' },
   { id: 'hash',    label: 'Hash Generator' },
   { id: 'headers', label: 'Security Headers' },
+  { id: 'ssl',     label: 'SSL/TLS Analyzer' },
   { id: 'uuid',    label: 'UUID / Random' },
-  { id: 'cpf',     label: 'CPF / CNPJ' }
+  { id: 'cpf',     label: 'CPF / CNPJ' },
 ]
 
 export default function Tools() {
@@ -27,7 +29,7 @@ export default function Tools() {
       <PageHeader
         icon={Wrench}
         title="Ferramentas"
-        subtitle="Utilitários do dia-a-dia: CVSS 3.0/3.1/4.0, encoders, JWT, hashes, headers, CPF/CNPJ"
+        subtitle="Utilitários do dia-a-dia: CVSS 3.0/3.1/4.0, encoders, JWT, hashes, headers, SSL/TLS, CPF/CNPJ"
       />
 
       <div className="card p-2 mb-4 inline-flex flex-wrap gap-1">
@@ -52,6 +54,7 @@ export default function Tools() {
       {tab === 'jwt'     && <JwtDecoder />}
       {tab === 'hash'    && <HashTool />}
       {tab === 'headers' && <HeaderAnalyzer />}
+      {tab === 'ssl'     && <SslTlsAnalyzer />}
       {tab === 'uuid'    && <UuidGenerator />}
       {tab === 'cpf'     && <CpfGenerator />}
     </>

@@ -1,10 +1,15 @@
 """
-Webhook notifications for PentestArsenal — Discord & Telegram.
+Webhook notifications for PentestArsenal — Discord, Telegram & Email SMTP.
 Called at pipeline completion and on critical findings.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import smtplib
+import ssl as _ssl
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from typing import Any, Optional
 
 import aiohttp
@@ -28,6 +33,13 @@ class NotificationsConfigRequest(BaseModel):
     TELEGRAM_CHAT_ID: Optional[str] = None
     NOTIFY_ON_COMPLETE: Optional[bool] = None
     NOTIFY_ON_CRITICAL: Optional[bool] = None
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: Optional[int] = None
+    SMTP_USER: Optional[str] = None
+    SMTP_PASS: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+    SMTP_TO: Optional[str] = None
+    SMTP_TLS: Optional[bool] = None
 
 
 # ---------------------------------------------------------------------------
@@ -42,6 +54,13 @@ async def get_notifications_config(_: UserInDB = Depends(require_admin)) -> dict
         "TELEGRAM_CHAT_ID":     settings.TELEGRAM_CHAT_ID,
         "NOTIFY_ON_COMPLETE":   settings.NOTIFY_ON_COMPLETE,
         "NOTIFY_ON_CRITICAL":   settings.NOTIFY_ON_CRITICAL,
+        "SMTP_HOST":            settings.SMTP_HOST,
+        "SMTP_PORT":            settings.SMTP_PORT,
+        "SMTP_USER":            settings.SMTP_USER,
+        "SMTP_PASS":            "•" * len(settings.SMTP_PASS) if settings.SMTP_PASS else "",
+        "SMTP_FROM":            settings.SMTP_FROM,
+        "SMTP_TO":              settings.SMTP_TO,
+        "SMTP_TLS":             settings.SMTP_TLS,
     }
 
 
@@ -59,6 +78,20 @@ async def update_notifications_config(
         object.__setattr__(settings, "NOTIFY_ON_COMPLETE", req.NOTIFY_ON_COMPLETE)
     if req.NOTIFY_ON_CRITICAL is not None:
         object.__setattr__(settings, "NOTIFY_ON_CRITICAL", req.NOTIFY_ON_CRITICAL)
+    if req.SMTP_HOST is not None:
+        object.__setattr__(settings, "SMTP_HOST", req.SMTP_HOST)
+    if req.SMTP_PORT is not None:
+        object.__setattr__(settings, "SMTP_PORT", req.SMTP_PORT)
+    if req.SMTP_USER is not None:
+        object.__setattr__(settings, "SMTP_USER", req.SMTP_USER)
+    if req.SMTP_PASS is not None and "•" not in req.SMTP_PASS:
+        object.__setattr__(settings, "SMTP_PASS", req.SMTP_PASS)
+    if req.SMTP_FROM is not None:
+        object.__setattr__(settings, "SMTP_FROM", req.SMTP_FROM)
+    if req.SMTP_TO is not None:
+        object.__setattr__(settings, "SMTP_TO", req.SMTP_TO)
+    if req.SMTP_TLS is not None:
+        object.__setattr__(settings, "SMTP_TLS", req.SMTP_TLS)
     return await get_notifications_config(_)
 
 
@@ -82,6 +115,12 @@ async def test_notifications(_: UserInDB = Depends(require_admin)) -> dict:
         results["telegram"] = "ok" if ok else f"erro: {err}"
     else:
         results["telegram"] = "não configurado"
+
+    if settings.SMTP_HOST and settings.SMTP_TO:
+        ok, err = await send_email("PentestArsenal — Teste de notificação", msg)
+        results["email"] = "ok" if ok else f"erro: {err}"
+    else:
+        results["email"] = "não configurado"
 
     return results
 
@@ -108,6 +147,47 @@ async def send_discord(message: str, embeds: Optional[list[dict]] = None) -> tup
                 return False, f"HTTP {resp.status}: {text[:200]}"
     except Exception as exc:
         logger.warning("Discord notification failed: %s", exc)
+        return False, str(exc)
+
+
+async def send_email(subject: str, body: str) -> tuple[bool, str]:
+    host = settings.SMTP_HOST
+    port = settings.SMTP_PORT
+    user = settings.SMTP_USER
+    password = settings.SMTP_PASS
+    from_addr = settings.SMTP_FROM or user
+    to_addr = settings.SMTP_TO
+    use_tls = settings.SMTP_TLS
+
+    if not host or not to_addr:
+        return False, "SMTP_HOST or SMTP_TO not configured"
+
+    def _send() -> None:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = from_addr
+        msg["To"] = to_addr
+        msg.attach(MIMEText(body, "plain", "utf-8"))
+
+        if use_tls and port == 465:
+            ctx = _ssl.create_default_context()
+            with smtplib.SMTP_SSL(host, port, context=ctx, timeout=15) as server:
+                if user and password:
+                    server.login(user, password)
+                server.sendmail(from_addr, [to_addr], msg.as_string())
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                if use_tls:
+                    server.starttls(context=_ssl.create_default_context())
+                if user and password:
+                    server.login(user, password)
+                server.sendmail(from_addr, [to_addr], msg.as_string())
+
+    try:
+        await asyncio.get_event_loop().run_in_executor(None, _send)
+        return True, ""
+    except Exception as exc:
+        logger.warning("Email notification failed: %s", exc)
         return False, str(exc)
 
 
@@ -205,6 +285,15 @@ async def notify_pipeline_complete(
 
     if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID:
         await send_telegram(plain_text)
+
+    if settings.SMTP_HOST and settings.SMTP_TO:
+        email_body = (
+            f"Pipeline {status} — {target}\n\n"
+            f"Job ID: {job_id[:8]}\n"
+            f"Subdomínios: {subs}\n"
+            f"Critical: {nuclei_c}  High: {nuclei_h}  Medium: {nuclei_m}  Low: {nuclei_l}\n"
+        )
+        await send_email(f"[PentestArsenal] Pipeline {status} — {target}", email_body)
 
 
 async def notify_critical_finding(
