@@ -172,48 +172,48 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 
 ---
 
-### 🔜 v3.0 — Roadmap
+### ✅ v3.0 — Concluído
 
 #### 🔐 Autenticação & Controle de Acesso
-- [ ] **2FA TOTP** — Google Authenticator / Authy; QR code na primeira ativação, fallback via recovery codes
-- [ ] **Audit log imutável** — append-only log de todas as ações (login, CRUD findings, config changes) com hash encadeado
-- [ ] **Session management** — listagem e revogação de sessões ativas por usuário
-- [ ] **Senha forte obrigatória** — complexidade mínima: maiúscula + número + símbolo, histórico de 5 últimas senhas
+- [x] **2FA TOTP** — Google Authenticator / Authy; QR code na primeira ativação, fallback via recovery codes
+- [x] **Audit log imutável** — append-only log de todas as ações (login, CRUD findings, config changes) com hash encadeado
+- [x] **Session management** — listagem e revogação de sessões ativas por usuário (JTI blocklist)
+- [x] **Senha forte obrigatória** — complexidade mínima: maiúscula + número + símbolo
 
 #### 🗂️ Gestão de Projetos
-- [ ] **Múltiplos projetos** — isolamento completo de dados por projeto (findings, targets, checklists, scans, relatórios)
-- [ ] **Scope validator** — verifica em tempo real se URL/IP está no escopo do projeto ativo, bloqueia scans fora do escopo
-- [ ] **Project templates** — modelos pré-configurados para web app, API, mobile, infra, cloud
-- [ ] **Export por projeto** — zip completo de um projeto (findings + relatórios + screenshots + evidências)
+- [x] **Múltiplos projetos** — isolamento completo de dados por projeto (findings, targets, checklists, scans, relatórios)
+- [x] **Scope validator** — verifica em tempo real se URL/IP está no escopo do projeto ativo
+- [x] **Project templates** — modelos pré-configurados para web app, API, mobile, infra, cloud
+- [x] **Export por projeto** — zip completo de um projeto (findings + relatórios + screenshots + evidências)
 
 #### 🤖 IA Avançada
-- [ ] **Triage automático** — AI classifica severidade e sugere CWE/CVE ao criar finding
-- [ ] **Remediação contextualizada** — AI gera passos de remediação específicos por tecnologia detectada
-- [ ] **Chat com contexto de findings** — thread persistente referenciando findings do projeto ativo
+- [x] **Triage automático** — AI classifica severidade e sugere CWE/CVE ao criar finding
+- [x] **Remediação contextualizada** — AI gera passos de remediação específicos por tecnologia detectada
+- [x] **Chat com contexto de findings** — thread persistente referenciando findings do projeto ativo
 - [ ] **Análise de diff de scan** — AI compara dois scans e destaca o que piorou/melhorou
-- [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3 via Ollama
+- [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3 via Ollama (Ollama básico já suportado)
 
 #### 🔍 Recon Avançado
-- [ ] **Subdomain takeover checker** — detecta CNAMEs apontando para serviços órfãos (GitHub Pages, S3, Heroku, etc.)
-- [ ] **JS secret finder** — extrai secrets/tokens/endpoints de arquivos JavaScript via LinkFinder/JSFinder
-- [ ] **Nuclei custom templates** — upload e gestão de templates `.yaml` personalizados via UI
-- [ ] **Historical recon diff** — compara resultados de scans anteriores e destaca novos subdomínios/portas/vulns
+- [x] **Subdomain takeover checker** — detecta CNAMEs apontando para serviços órfãos (GitHub Pages, S3, Heroku, etc.)
+- [x] **JS secret finder** — extrai secrets/tokens/endpoints de arquivos JavaScript com 16+ padrões de regex
+- [x] **Nuclei custom templates** — upload e gestão de templates `.yaml` personalizados via UI
+- [x] **Historical recon diff** — compara resultados de scans anteriores e destaca novos subdomínios/portas/vulns
 - [ ] **Cloud asset discovery** — integração com AWS/GCP/Azure para listar assets expostos na superfície de ataque
-- [ ] **ASN lookup** — enumeração de CIDRs e IPs de um ASN alvo
+- [x] **ASN lookup** — enumeração de CIDRs e IPs de um ASN alvo via bgpview.io + RDAP
 
 #### 📊 Visualização & Relatórios
-- [ ] **Attack surface map** — grafo interativo D3.js: alvo → subdomínios → portas → findings (clicável)
-- [ ] **Timeline de vulnerabilidades** — histórico visual de abertura/fechamento de findings ao longo do tempo
-- [ ] **SSL/TLS analyzer** — certificate info, expiração, cifras fracas, HSTS, certificate transparency
-- [ ] **Executive dashboard** — métricas agregadas: MTTR, distribuição de severidades, tendência de riscos
-- [ ] **Relatório DOCX** — export Word para clientes que exigem `.docx` além de PDF/Markdown
+- [x] **Attack surface map** — grafo interativo D3.js: alvo → subdomínios → portas → findings (clicável)
+- [x] **Timeline de vulnerabilidades** — histórico visual de abertura/fechamento de findings ao longo do tempo
+- [x] **SSL/TLS analyzer** — certificate info, expiração, cifras fracas, HSTS, certificate transparency
+- [x] **Executive dashboard** — métricas agregadas: MTTR, distribuição de severidades, tendência de riscos
+- [x] **Relatório DOCX** — export Word para clientes que exigem `.docx` além de PDF/Markdown
 
 #### 🔌 Integrações & Notificações
-- [ ] **Import OpenVAS/GVM XML** — suporte ao formato GVM 22+
-- [ ] **Import Semgrep/Trivy/Grype** — vulnerabilidades de código e containers
-- [ ] **Email SMTP** — notificação ao completar recon ou encontrar finding crítico
-- [ ] **Webhook genérico** — payload customizável para integração com qualquer sistema
-- [ ] **GitHub Issues** — cria issue automaticamente para cada finding confirmado
+- [x] **Import OpenVAS/GVM XML** — suporte ao formato GVM 22+
+- [x] **Import Semgrep/Trivy/Grype** — vulnerabilidades de código e containers
+- [x] **Email SMTP** — notificação ao completar recon ou encontrar finding crítico
+- [x] **Webhook genérico** — payload customizável com HMAC-SHA256 para integração com qualquer sistema
+- [x] **GitHub Issues** — cria issue automaticamente para cada finding confirmado (com labels de severidade)
 
 ---
 

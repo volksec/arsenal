@@ -3,7 +3,7 @@ import {
   Play, Pause, RotateCcw, X, Target, ChevronRight,
   AlertTriangle, CheckCircle, Clock, Loader2, Zap,
   Search, Globe, Camera, Radar, Shield, Server,
-  Upload, Trash2, BarChart3, Copy, Eye,
+  Upload, Trash2, BarChart3, Copy, Eye, Network, AlertCircle, Key,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useWebSocket } from '../lib/useWebSocket.js';
@@ -13,13 +13,16 @@ import { checkScope } from './tools/ScopeValidator.jsx';
 // Constants
 // ---------------------------------------------------------------------------
 const ALL_STEPS = [
-  { id: 'subdomain_enum',   label: 'Subdomain Enum', icon: Globe },
-  { id: 'dns_probe',        label: 'DNS Probe',      icon: Radar },
-  { id: 'http_probe',       label: 'HTTP Probe',     icon: Server },
-  { id: 'screenshot',       label: 'Screenshot',     icon: Camera },
-  { id: 'web_discovery',    label: 'Web Discovery',  icon: Search },
-  { id: 'vuln_scan_nuclei', label: 'Nuclei Scan',    icon: Shield },
-  { id: 'vuln_scan_nikto',  label: 'Nikto',          icon: AlertTriangle },
+  { id: 'subdomain_enum',      label: 'Subdomain Enum',    icon: Globe },
+  { id: 'dns_probe',           label: 'DNS Probe',         icon: Radar },
+  { id: 'http_probe',          label: 'HTTP Probe',        icon: Server },
+  { id: 'screenshot',          label: 'Screenshot',        icon: Camera },
+  { id: 'web_discovery',       label: 'Web Discovery',     icon: Search },
+  { id: 'port_scan_nmap',      label: 'Port Scan (Nmap)',  icon: Network },
+  { id: 'subdomain_takeover',  label: 'Takeover Check',   icon: AlertCircle },
+  { id: 'js_secret_finder',   label: 'JS Secrets',        icon: Key },
+  { id: 'vuln_scan_nuclei',    label: 'Nuclei Scan',       icon: Shield },
+  { id: 'vuln_scan_nikto',     label: 'Nikto',             icon: AlertTriangle },
 ];
 
 const SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };

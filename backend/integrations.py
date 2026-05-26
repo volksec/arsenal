@@ -33,6 +33,8 @@ class IntegrationsConfigRequest(BaseModel):
     JIRA_API_TOKEN: Optional[str] = None
     JIRA_PROJECT_KEY: Optional[str] = None
     SLACK_WEBHOOK_URL: Optional[str] = None
+    GITHUB_TOKEN: Optional[str] = None
+    GITHUB_REPO: Optional[str] = None
 
 
 class NotionExportRequest(BaseModel):
@@ -54,6 +56,13 @@ class SlackExportRequest(BaseModel):
     content: str
     severity: Optional[str] = None
     target: Optional[str] = None
+
+
+class GithubIssueRequest(BaseModel):
+    title: str
+    body: str
+    severity: Optional[str] = "medium"
+    labels: Optional[list[str]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +300,65 @@ async def slack_export(
 
 
 # ---------------------------------------------------------------------------
+# POST /github/issue — Create a GitHub Issue for a finding
+# ---------------------------------------------------------------------------
+
+_SEV_LABEL_MAP = {
+    "critical": "severity: critical",
+    "high":     "severity: high",
+    "medium":   "severity: medium",
+    "low":      "severity: low",
+    "info":     "severity: info",
+}
+
+
+@integrations_router.post("/github/issue")
+async def create_github_issue(
+    req: GithubIssueRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    token = getattr(settings, "GITHUB_TOKEN", "")
+    repo = getattr(settings, "GITHUB_REPO", "")
+    if not token or not repo:
+        raise HTTPException(status_code=400, detail="GITHUB_TOKEN and GITHUB_REPO must be configured")
+    if "/" not in repo:
+        raise HTTPException(status_code=400, detail="GITHUB_REPO must be in 'owner/repo' format")
+
+    labels = list(req.labels or [])
+    sev_label = _SEV_LABEL_MAP.get(req.severity or "medium")
+    if sev_label and sev_label not in labels:
+        labels.append(sev_label)
+    labels.append("pentest-arsenal")
+
+    payload = {
+        "title": req.title,
+        "body": req.body,
+        "labels": labels,
+    }
+
+    url = f"https://api.github.com/repos/{repo}/issues"
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+    }
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(url, json=payload, headers=headers) as resp:
+            data = await resp.json()
+            if resp.status not in (200, 201):
+                detail = data.get("message", f"GitHub API error {resp.status}")
+                raise HTTPException(status_code=resp.status, detail=detail)
+            return {
+                "ok": True,
+                "issue_number": data.get("number"),
+                "html_url": data.get("html_url"),
+                "title": data.get("title"),
+            }
+
+
+# ---------------------------------------------------------------------------
 # GET /status
 # ---------------------------------------------------------------------------
 
@@ -303,6 +371,7 @@ async def integrations_status(
         "notion": bool(_notion_key() and _notion_db()),
         "jira": _jira_configured(),
         "slack": bool(_slack_webhook()),
+        "github": bool(getattr(settings, "GITHUB_TOKEN", "") and getattr(settings, "GITHUB_REPO", "")),
     }
 
 
@@ -318,6 +387,8 @@ _INTEGRATION_KEYS = [
     "JIRA_API_TOKEN",
     "JIRA_PROJECT_KEY",
     "SLACK_WEBHOOK_URL",
+    "GITHUB_TOKEN",
+    "GITHUB_REPO",
 ]
 
 
@@ -354,4 +425,6 @@ async def get_integrations_config(
         "JIRA_API_TOKEN":     mask(getattr(settings, "JIRA_API_TOKEN", "")),
         "JIRA_PROJECT_KEY":   getattr(settings, "JIRA_PROJECT_KEY", ""),
         "SLACK_WEBHOOK_URL":  mask(getattr(settings, "SLACK_WEBHOOK_URL", "")),
+        "GITHUB_TOKEN":       mask(getattr(settings, "GITHUB_TOKEN", "")),
+        "GITHUB_REPO":        getattr(settings, "GITHUB_REPO", ""),
     }

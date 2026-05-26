@@ -535,7 +535,7 @@ function ImportModal({ onClose, onImport }) {
           <FileInput className="w-5 h-5 text-cyber-accent" />
           <div>
             <h2 className="text-base font-semibold text-slate-100">Import de Scanner</h2>
-            <p className="text-xs text-slate-500">Burp Suite XML · OWASP ZAP XML · Nessus CSV</p>
+            <p className="text-xs text-slate-500">Burp · ZAP · Nessus · OpenVAS · Semgrep · Trivy · Grype</p>
           </div>
           <button onClick={onClose} className="ml-auto text-slate-500 hover:text-slate-300 transition-colors">
             <X className="w-5 h-5" />
@@ -544,7 +544,7 @@ function ImportModal({ onClose, onImport }) {
 
         {step === 'upload' && (
           <div className="flex-1 flex flex-col items-center justify-center p-10 gap-6">
-            <input ref={fileRef} type="file" accept=".xml,.csv,.nessus,text/xml,text/csv" className="hidden"
+            <input ref={fileRef} type="file" accept=".xml,.csv,.nessus,.json,text/xml,text/csv,application/json" className="hidden"
               onChange={e => handleFile(e.target.files?.[0])} />
 
             <div
@@ -555,7 +555,7 @@ function ImportModal({ onClose, onImport }) {
             >
               <Upload className="w-10 h-10 mx-auto mb-3 text-slate-600 group-hover:text-cyber-accent transition-colors" />
               <p className="text-slate-300 font-medium">Arraste o arquivo ou clique para selecionar</p>
-              <p className="text-xs text-slate-600 mt-1">.xml (Burp Suite / OWASP ZAP) · .csv (Nessus)</p>
+              <p className="text-xs text-slate-600 mt-1">.xml · .csv · .json — auto-detecção de formato</p>
             </div>
 
             {loading && <p className="text-sm text-cyber-accent animate-pulse">Processando...</p>}
@@ -566,10 +566,14 @@ function ImportModal({ onClose, onImport }) {
               </div>
             )}
 
-            <div className="flex gap-3 text-xs text-slate-600">
-              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">Burp Suite XML</span>
-              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">OWASP ZAP XML</span>
-              <span className="px-3 py-1.5 rounded border border-cyber-border bg-cyber-bg">Nessus CSV</span>
+            <div className="flex flex-wrap gap-2 text-xs text-slate-600 justify-center">
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">Burp Suite XML</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">OWASP ZAP XML</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">Nessus CSV</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">OpenVAS XML</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">Semgrep JSON</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">Trivy JSON</span>
+              <span className="px-2.5 py-1 rounded border border-cyber-border bg-cyber-bg">Grype JSON</span>
             </div>
           </div>
         )}
@@ -1092,6 +1096,34 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
   const [showNistAll, setShowNistAll] = useState(false)
   const [triaging, setTriaging]     = useState(false)
   const [triageError, setTriageError] = useState('')
+  const [ghLoading, setGhLoading]   = useState(false)
+  const [ghResult, setGhResult]     = useState(null)  // { html_url, issue_number } | null
+  const [ghError, setGhError]       = useState('')
+
+  async function createGithubIssue() {
+    setGhLoading(true)
+    setGhError('')
+    setGhResult(null)
+    try {
+      const body = [
+        editing.description && `## Description\n${editing.description}`,
+        editing.steps_to_reproduce && `## Steps to Reproduce\n${editing.steps_to_reproduce}`,
+        editing.impact && `## Impact\n${editing.impact}`,
+        editing.remediation && `## Recommendation\n${editing.remediation}`,
+        editing.url && `**URL:** ${editing.url}`,
+        editing.cvss && `**CVSS:** ${editing.cvss}`,
+        (editing.cwes?.length) && `**CWE:** ${editing.cwes.join(', ')}`,
+        (editing.cves?.length) && `**CVE:** ${editing.cves.join(', ')}`,
+        '\n---\n*Created by PentestArsenal*',
+      ].filter(Boolean).join('\n\n')
+      const result = await api.createGithubIssue(editing.title, body, editing.severity)
+      setGhResult(result)
+    } catch (err) {
+      setGhError(err.message || 'Erro ao criar issue no GitHub')
+    } finally {
+      setGhLoading(false)
+    }
+  }
 
   function upd(patch) {
     setEditing(prev => ({ ...prev, ...patch }))
@@ -1451,15 +1483,41 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-cyber-border flex items-center justify-between shrink-0 bg-cyber-card">
-          <div className="text-xs text-slate-600">
-            {editing.id && editing.updatedAt && `Atualizado ${formatDate(editing.updatedAt)}`}
-          </div>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="btn-secondary">Cancelar</button>
-            <button onClick={onSave}  className="btn-primary">
-              {editing.id ? 'Salvar alterações' : 'Criar finding'}
-            </button>
+        <div className="px-5 py-3 border-t border-cyber-border shrink-0 bg-cyber-card space-y-2">
+          {ghResult && (
+            <div className="text-xs text-green-400 flex items-center gap-1">
+              Issue criada:
+              <a href={ghResult.html_url} target="_blank" rel="noopener noreferrer"
+                className="underline hover:text-green-300">
+                #{ghResult.issue_number}
+              </a>
+            </div>
+          )}
+          {ghError && <div className="text-xs text-red-400">{ghError}</div>}
+          <div className="flex items-center justify-between">
+            <div className="text-xs text-slate-600">
+              {editing.id && editing.updatedAt && `Atualizado ${formatDate(editing.updatedAt)}`}
+            </div>
+            <div className="flex gap-2">
+              {editing.id && (
+                <button
+                  onClick={createGithubIssue}
+                  disabled={ghLoading}
+                  title="Criar GitHub Issue para este finding"
+                  className="btn-ghost text-xs flex items-center gap-1 disabled:opacity-60"
+                >
+                  {ghLoading
+                    ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    : <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+                  }
+                  GitHub Issue
+                </button>
+              )}
+              <button onClick={onClose} className="btn-secondary">Cancelar</button>
+              <button onClick={onSave}  className="btn-primary">
+                {editing.id ? 'Salvar alterações' : 'Criar finding'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

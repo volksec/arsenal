@@ -133,6 +133,8 @@ export default function BackendSettings() {
     JIRA_API_TOKEN: '',
     JIRA_PROJECT_KEY: '',
     SLACK_WEBHOOK_URL: '',
+    GITHUB_TOKEN: '',
+    GITHUB_REPO: '',
   });
 
   // Notifications section
@@ -221,6 +223,8 @@ export default function BackendSettings() {
           JIRA_API_TOKEN:     igData.JIRA_API_TOKEN     ?? '',
           JIRA_PROJECT_KEY:   igData.JIRA_PROJECT_KEY   ?? '',
           SLACK_WEBHOOK_URL:  igData.SLACK_WEBHOOK_URL  ?? '',
+          GITHUB_TOKEN:       igData.GITHUB_TOKEN       ?? '',
+          GITHUB_REPO:        igData.GITHUB_REPO        ?? '',
         });
       } catch (_) { /* not yet configured */ }
 
@@ -649,6 +653,26 @@ export default function BackendSettings() {
               onChange={(e) => setIG('SLACK_WEBHOOK_URL', e.target.value)}
               placeholder="https://hooks.slack.com/services/T.../B.../..."
               autoComplete="new-password"
+            />
+          </Field>
+          <Field label="GitHub Token" hint="Personal Access Token com escopo 'repo' para criar issues">
+            <input
+              className="input w-full font-mono"
+              type="password"
+              value={integrations.GITHUB_TOKEN}
+              onChange={(e) => setIG('GITHUB_TOKEN', e.target.value)}
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxx"
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="GitHub Repo" hint="Repositório alvo no formato owner/repo">
+            <input
+              className="input w-full font-mono"
+              type="text"
+              value={integrations.GITHUB_REPO}
+              onChange={(e) => setIG('GITHUB_REPO', e.target.value)}
+              placeholder="my-org/pentest-findings"
+              autoComplete="off"
             />
           </Field>
         </div>

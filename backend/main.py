@@ -56,6 +56,7 @@ from notifications import notifications_router
 from nuclei_templates import templates_router
 from docx_export import docx_router
 from ssl_analyzer import ssl_router
+from asn_lookup import asn_router
 from audit_log import audit_router, log_action
 from ocr_service import ocr_router
 from pdf_export import pdf_router
@@ -536,6 +537,38 @@ async def serve_screenshot(
     return FileResponse(fpath)
 
 
+@reports_router.get("/{target}/takeover")
+async def report_takeover(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "takeover_candidates.json")
+    if not os.path.exists(path):
+        return {"candidates": [], "count": 0}
+    try:
+        async with aiofiles.open(path, "r", encoding="utf-8") as f:
+            data = json.loads(await f.read())
+        return {"candidates": data, "count": len(data)}
+    except Exception:
+        return {"candidates": [], "count": 0}
+
+
+@reports_router.get("/{target}/js-secrets")
+async def report_js_secrets(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "js_secrets.json")
+    if not os.path.exists(path):
+        return {"secrets": [], "count": 0}
+    try:
+        async with aiofiles.open(path, "r", encoding="utf-8") as f:
+            data = json.loads(await f.read())
+        return {"secrets": data, "count": len(data)}
+    except Exception:
+        return {"secrets": [], "count": 0}
+
+
 @reports_router.get("/{target}/commands")
 async def report_commands(
     target: str, _: UserInDB = Depends(get_current_user)
@@ -1014,6 +1047,7 @@ app.include_router(programs_router)
 app.include_router(sysreptor_router)
 app.include_router(templates_router)
 app.include_router(docx_router)
+app.include_router(asn_router)
 
 # ---------------------------------------------------------------------------
 # /ws WebSocket endpoint

@@ -498,6 +498,22 @@ async function sysreptorImportJson(data) {
   return request('POST', '/api/sysreptor/import/json', data);
 }
 
+async function asnLookup(target) {
+  return request('POST', '/api/asn/lookup', { target });
+}
+
+async function createGithubIssue(title, body, severity, labels) {
+  return request('POST', '/api/integrations/github/issue', { title, body, severity, labels });
+}
+
+async function getTakeover(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/takeover`);
+}
+
+async function getJsSecrets(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/js-secrets`);
+}
+
 async function sysreptorImportPull(project_id) {
   return request('POST', '/api/sysreptor/import/pull', { project_id });
 }
@@ -618,4 +634,8 @@ export const api = {
   sysreptorExportZip,
   sysreptorExportPush,
   sysreptorSync,
+  asnLookup,
+  getTakeover,
+  getJsSecrets,
+  createGithubIssue,
 };

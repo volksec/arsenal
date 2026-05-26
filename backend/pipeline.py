@@ -27,6 +27,7 @@ PIPELINE_STEPS = [
     "web_discovery",
     "port_scan_nmap",
     "subdomain_takeover",
+    "js_secret_finder",
     "vuln_scan_nuclei",
     "vuln_scan_nikto",
 ]
@@ -39,6 +40,7 @@ STEP_WEIGHTS: dict[str, int] = {
     "web_discovery": 9,
     "port_scan_nmap": 13,
     "subdomain_takeover": 8,
+    "js_secret_finder": 8,
     "vuln_scan_nuclei": 15,
     "vuln_scan_nikto": 10,
 }
@@ -883,6 +885,160 @@ async def run_subdomain_takeover(
 
 
 # ---------------------------------------------------------------------------
+# Step: js_secret_finder
+# ---------------------------------------------------------------------------
+
+# Regex patterns keyed by secret type
+_JS_SECRET_PATTERNS: list[tuple[str, str]] = [
+    ("AWS Access Key",       r"AKIA[0-9A-Z]{16}"),
+    ("AWS Secret Key",       r"(?i)aws.{0,20}secret.{0,5}['\"]([A-Za-z0-9/+=]{40})['\"]"),
+    ("Google API Key",       r"AIza[0-9A-Za-z\-_]{35}"),
+    ("GitHub Token",         r"gh[pousr]_[A-Za-z0-9_]{36,255}"),
+    ("Slack Token",          r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
+    ("Stripe Secret Key",    r"sk_live_[0-9a-zA-Z]{24,}"),
+    ("Stripe Publishable",   r"pk_live_[0-9a-zA-Z]{24,}"),
+    ("Twilio Auth Token",    r"(?i)twilio.{0,20}['\"]([a-f0-9]{32})['\"]"),
+    ("SendGrid Key",         r"SG\.[a-zA-Z0-9_\-]{22}\.[a-zA-Z0-9_\-]{43}"),
+    ("JWT Token",            r"eyJ[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+"),
+    ("Private Key",          r"-----BEGIN (?:RSA |EC |DSA )?PRIVATE KEY-----"),
+    ("Bearer Token",         r"(?i)['\"]?Authorization['\"]?\s*[:=]\s*['\"]?Bearer\s+([A-Za-z0-9\-._~+/]+=*)"),
+    ("Basic Auth Creds",     r"(?i)['\"]?Authorization['\"]?\s*[:=]\s*['\"]?Basic\s+([A-Za-z0-9+/]+=*)"),
+    ("Password in JS",       r"(?i)['\"]?password['\"]?\s*[:=]\s*['\"]([^'\"]{8,})['\"]"),
+    ("API Key Generic",      r"(?i)['\"]?api[_\-]?key['\"]?\s*[:=]\s*['\"]([A-Za-z0-9_\-]{16,})['\"]"),
+    ("Secret Generic",       r"(?i)['\"]?secret['\"]?\s*[:=]\s*['\"]([A-Za-z0-9_\-]{16,})['\"]"),
+    ("Internal URL",         r"https?://(?:localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)[^\s'\"]*"),
+    ("S3 Bucket",            r"s3[./](?:[a-z0-9\-]{3,63}\.)?amazonaws\.com/[a-z0-9\-]{3,63}"),
+]
+
+_FALSE_POSITIVE_VALUES = {
+    "password", "changeme", "your_password", "enter_password", "secret",
+    "your_secret", "api_key", "your_api_key", "xxxxxxxxxxxxxxxx",
+    "placeholder", "example", "test", "demo", "dummy",
+}
+
+import re as _re
+
+
+def _scan_js_content(url: str, content: str) -> list[dict]:
+    """Scan JS content for secrets using regex patterns."""
+    findings: list[dict] = []
+    seen: set[str] = set()
+
+    for secret_type, pattern in _JS_SECRET_PATTERNS:
+        try:
+            matches = _re.findall(pattern, content)
+        except Exception:
+            continue
+        for match in matches:
+            val = match if isinstance(match, str) else match[0] if match else ""
+            val = val.strip()
+            if len(val) < 6:
+                continue
+            if val.lower() in _FALSE_POSITIVE_VALUES:
+                continue
+            key = f"{secret_type}:{val[:40]}"
+            if key in seen:
+                continue
+            seen.add(key)
+            findings.append({
+                "url": url,
+                "type": secret_type,
+                "value": val[:200],
+                "severity": "high" if any(k in secret_type for k in ("Private Key", "AWS Secret", "Bearer", "GitHub")) else "medium",
+            })
+    return findings
+
+
+async def run_js_secret_finder(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    """Fetch JS files from discovered live hosts and scan for secrets/tokens."""
+    import aiohttp as _aiohttp
+
+    httpx_file = os.path.join(outdir, "httpx.txt")
+    if not os.path.exists(httpx_file):
+        log_fn("[js_secrets] No httpx.txt, skipping", "WARNING")
+        return {"js_secrets": 0}
+
+    live_urls = _read_lines(httpx_file)
+    if not live_urls:
+        return {"js_secrets": 0}
+
+    all_findings: list[dict] = []
+    js_urls_checked = 0
+
+    connector = _aiohttp.TCPConnector(ssl=False, limit=10)
+    timeout = _aiohttp.ClientTimeout(total=15, connect=5)
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; PentestArsenal/3.0)"}
+
+    async with _aiohttp.ClientSession(connector=connector, timeout=timeout, headers=headers) as session:
+        for base_url in live_urls[:30]:  # cap at 30 hosts
+            if cancel_flag.get(job_id):
+                break
+            base_url = base_url.strip()
+            if not base_url.startswith("http"):
+                continue
+
+            # Fetch the HTML to find <script src> links
+            try:
+                async with session.get(base_url, allow_redirects=True) as resp:
+                    if resp.status >= 400:
+                        continue
+                    html = await resp.text(errors="replace")
+            except Exception as exc:
+                log_fn(f"[js_secrets] {base_url}: {exc}", "DEBUG")
+                continue
+
+            # Extract JS file URLs
+            script_srcs = _re.findall(r'<script[^>]+src=["\']([^"\']+\.js[^"\']*)["\']', html, _re.IGNORECASE)
+            js_urls: list[str] = []
+            for src in script_srcs[:20]:  # cap per page
+                if src.startswith("http"):
+                    js_urls.append(src)
+                elif src.startswith("//"):
+                    js_urls.append("https:" + src)
+                elif src.startswith("/"):
+                    from urllib.parse import urlparse
+                    parsed = urlparse(base_url)
+                    js_urls.append(f"{parsed.scheme}://{parsed.netloc}{src}")
+                else:
+                    js_urls.append(base_url.rstrip("/") + "/" + src.lstrip("/"))
+
+            for js_url in js_urls:
+                if cancel_flag.get(job_id):
+                    break
+                try:
+                    async with session.get(js_url, allow_redirects=True) as resp:
+                        if resp.status >= 400:
+                            continue
+                        content = await resp.text(errors="replace")
+                    js_urls_checked += 1
+                    findings = _scan_js_content(js_url, content)
+                    if findings:
+                        log_fn(f"[js_secrets] Found {len(findings)} secrets in {js_url}", "WARNING")
+                    all_findings.extend(findings)
+                except Exception:
+                    continue
+
+    # Save results
+    out_file = os.path.join(outdir, "js_secrets.json")
+    try:
+        import json as _json
+        with open(out_file, "w", encoding="utf-8") as f:
+            _json.dump(all_findings, f, indent=2)
+    except Exception as exc:
+        log_fn(f"[js_secrets] Failed to write results: {exc}", "WARNING")
+
+    log_fn(f"[js_secrets] Done. JS files checked: {js_urls_checked}, secrets found: {len(all_findings)}", "INFO")
+    return {"js_secrets": len(all_findings), "js_files_checked": js_urls_checked}
+
+
+# ---------------------------------------------------------------------------
 # Main pipeline runner
 # ---------------------------------------------------------------------------
 
@@ -894,6 +1050,7 @@ STEP_FUNCTIONS = {
     "web_discovery": run_web_discovery,
     "port_scan_nmap": run_nmap,
     "subdomain_takeover": run_subdomain_takeover,
+    "js_secret_finder": run_js_secret_finder,
     "vuln_scan_nuclei": run_vuln_nuclei,
     "vuln_scan_nikto": run_vuln_nikto,
 }

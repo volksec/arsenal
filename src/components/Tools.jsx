@@ -11,6 +11,7 @@ import CpfGenerator from './tools/CpfGenerator.jsx'
 import SslTlsAnalyzer from './tools/SslTlsAnalyzer.jsx'
 import ScopeValidator from './tools/ScopeValidator.jsx'
 import NucleiTemplates from './tools/NucleiTemplates.jsx'
+import AsnLookup from './tools/AsnLookup.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'headers',   label: 'Security Headers' },
   { id: 'ssl',       label: 'SSL/TLS Analyzer' },
   { id: 'scope',     label: 'Scope Validator' },
+  { id: 'asn',       label: 'ASN Lookup' },
   { id: 'nuclei',    label: 'Nuclei Templates' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
@@ -60,6 +62,7 @@ export default function Tools() {
       {tab === 'headers' && <HeaderAnalyzer />}
       {tab === 'ssl'     && <SslTlsAnalyzer />}
       {tab === 'scope'   && <ScopeValidator />}
+      {tab === 'asn'     && <AsnLookup />}
       {tab === 'nuclei'  && <NucleiTemplates />}
       {tab === 'uuid'    && <UuidGenerator />}
       {tab === 'cpf'     && <CpfGenerator />}

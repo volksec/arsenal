@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     JIRA_PROJECT_KEY: str = ""
     SLACK_WEBHOOK_URL: str = ""
 
+    # GitHub Issues integration
+    GITHUB_TOKEN: str = ""
+    GITHUB_REPO: str = ""  # format: owner/repo
+
     # Bug Programs
     HACKERONE_USERNAME: str = ""
     HACKERONE_API_TOKEN: str = ""
