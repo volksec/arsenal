@@ -554,6 +554,71 @@ async def report_commands(
     return {"commands": commands, "count": len(commands)}
 
 
+@reports_router.get("/{target}/diff")
+async def report_diff(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    """Return diff between the two most recent recon snapshots for this target."""
+    tdir = _assert_target(target)
+    curr_path = os.path.join(tdir, "snapshot.json")
+    prev_path = os.path.join(tdir, "snapshot_prev.json")
+
+    if not os.path.exists(curr_path):
+        return {"has_diff": False, "reason": "No snapshot yet — run a scan first"}
+    if not os.path.exists(prev_path):
+        return {"has_diff": False, "reason": "Only one scan so far — run again to see diff"}
+
+    try:
+        with open(curr_path, "r", encoding="utf-8") as f:
+            curr = json.load(f)
+        with open(prev_path, "r", encoding="utf-8") as f:
+            prev = json.load(f)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to read snapshots: {exc}")
+
+    curr_subs = set(curr.get("subdomains", []))
+    prev_subs = set(prev.get("subdomains", []))
+    new_subs = sorted(curr_subs - prev_subs)
+    removed_subs = sorted(prev_subs - curr_subs)
+
+    curr_hosts = set(curr.get("hosts", []))
+    prev_hosts = set(prev.get("hosts", []))
+    new_hosts = sorted(curr_hosts - prev_hosts)
+    removed_hosts = sorted(prev_hosts - curr_hosts)
+
+    def _finding_key(f: dict) -> str:
+        return f"{f.get('template','')}/{f.get('host','')}"
+
+    curr_vulns = {_finding_key(f): f for f in curr.get("nuclei", [])}
+    prev_vulns = {_finding_key(f): f for f in prev.get("nuclei", [])}
+    new_vulns = [v for k, v in curr_vulns.items() if k not in prev_vulns]
+    removed_vulns = [v for k, v in prev_vulns.items() if k not in curr_vulns]
+
+    new_vulns.sort(key=lambda f: ["critical", "high", "medium", "low", "info"].index(f.get("severity", "info")) if f.get("severity", "info") in ["critical", "high", "medium", "low", "info"] else 99)
+    removed_vulns.sort(key=lambda f: ["critical", "high", "medium", "low", "info"].index(f.get("severity", "info")) if f.get("severity", "info") in ["critical", "high", "medium", "low", "info"] else 99)
+
+    return {
+        "has_diff": True,
+        "current_ts": curr.get("ts"),
+        "prev_ts": prev.get("ts"),
+        "subdomains": {
+            "new": new_subs,
+            "removed": removed_subs,
+            "unchanged": len(curr_subs & prev_subs),
+        },
+        "hosts": {
+            "new": new_hosts,
+            "removed": removed_hosts,
+            "unchanged": len(curr_hosts & prev_hosts),
+        },
+        "vulnerabilities": {
+            "new": new_vulns,
+            "removed": removed_vulns,
+            "unchanged": len(curr_vulns) - len(new_vulns),
+        },
+    }
+
+
 @reports_router.get("/{target}/export")
 async def export_report(
     target: str, _: UserInDB = Depends(get_current_user)

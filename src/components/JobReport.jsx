@@ -3,7 +3,8 @@ import {
   ArrowLeft, Download, RefreshCw, AlertTriangle, Loader2,
   Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
   Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  Filter, SortAsc, SortDesc, Search, ExternalLink,
+  Filter, SortAsc, SortDesc, Search, ExternalLink, GitCompare,
+  Plus, Minus,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 
@@ -14,6 +15,7 @@ const TABS = [
   { id: 'vulns',        label: 'Vulnerabilities',  icon: Shield },
   { id: 'screenshots',  label: 'Screenshots',      icon: Camera },
   { id: 'commands',     label: 'Commands',         icon: Terminal },
+  { id: 'diff',         label: 'Diff',             icon: GitCompare },
 ];
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
@@ -528,6 +530,120 @@ function CommandsTab({ job }) {
   );
 }
 
+// ── Diff Tab ──────────────────────────────────────────────────────────────────
+const SEV_CLS = {
+  critical: 'text-red-400',
+  high:     'text-orange-400',
+  medium:   'text-yellow-400',
+  low:      'text-blue-400',
+  info:     'text-slate-400',
+};
+
+function DiffSection({ title, added, removed, unchanged }) {
+  const total = added.length + removed.length + unchanged;
+  return (
+    <div className="card p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-300">{title}</h3>
+        <div className="flex items-center gap-3 text-xs">
+          {added.length > 0 && <span className="text-green-400">+{added.length} new</span>}
+          {removed.length > 0 && <span className="text-red-400">-{removed.length} removed</span>}
+          <span className="text-slate-500">{unchanged} unchanged</span>
+        </div>
+      </div>
+      {added.length === 0 && removed.length === 0 && (
+        <p className="text-xs text-slate-500 italic">No changes</p>
+      )}
+      {added.length > 0 && (
+        <div className="space-y-1">
+          {added.map((item, i) => {
+            const label = typeof item === 'string' ? item : `${item.name || item.template} — ${item.host}`;
+            const sev = typeof item === 'object' ? item.severity : null;
+            return (
+              <div key={i} className="flex items-center gap-2 text-xs">
+                <Plus className="w-3 h-3 text-green-400 shrink-0" />
+                <span className={sev ? SEV_CLS[sev] || '' : 'text-green-300'}>{label}</span>
+                {sev && <span className={`ml-auto font-bold uppercase text-[10px] ${SEV_CLS[sev] || ''}`}>{sev}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {removed.length > 0 && (
+        <div className="space-y-1 opacity-70">
+          {removed.map((item, i) => {
+            const label = typeof item === 'string' ? item : `${item.name || item.template} — ${item.host}`;
+            const sev = typeof item === 'object' ? item.severity : null;
+            return (
+              <div key={i} className="flex items-center gap-2 text-xs line-through">
+                <Minus className="w-3 h-3 text-red-400 shrink-0 no-underline" style={{ textDecoration: 'none' }} />
+                <span className="text-red-300 no-underline" style={{ textDecoration: 'none' }}>{label}</span>
+                {sev && <span className={`ml-auto font-bold uppercase text-[10px] ${SEV_CLS[sev] || ''}`}>{sev}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DiffTab({ target }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    api.getReconDiff(target)
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+  if (!data?.has_diff) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-slate-500 gap-3">
+        <GitCompare className="w-10 h-10 opacity-30" />
+        <p className="text-sm">{data?.reason || 'No diff available yet.'}</p>
+        <p className="text-xs text-slate-600">Complete at least two scans on this target to see changes.</p>
+      </div>
+    );
+  }
+
+  const fmt = (ts) => ts ? new Date(ts).toLocaleString() : '—';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-4 text-xs text-slate-500">
+        <span>Previous scan: <span className="text-slate-300">{fmt(data.prev_ts)}</span></span>
+        <span className="text-slate-700">→</span>
+        <span>Current scan: <span className="text-slate-300">{fmt(data.current_ts)}</span></span>
+      </div>
+      <DiffSection
+        title="Subdomains"
+        added={data.subdomains?.new || []}
+        removed={data.subdomains?.removed || []}
+        unchanged={data.subdomains?.unchanged || 0}
+      />
+      <DiffSection
+        title="Live Hosts"
+        added={data.hosts?.new || []}
+        removed={data.hosts?.removed || []}
+        unchanged={data.hosts?.unchanged || 0}
+      />
+      <DiffSection
+        title="Vulnerabilities"
+        added={data.vulnerabilities?.new || []}
+        removed={data.vulnerabilities?.removed || []}
+        unchanged={data.vulnerabilities?.unchanged || 0}
+      />
+    </div>
+  );
+}
+
 // ── Shared helpers ────────────────────────────────────────────────────────────
 function LoadingState() {
   return (
@@ -661,6 +777,7 @@ export default function JobReport({ target, onBack }) {
         {activeTab === 'vulns' && <VulnsTab target={target} />}
         {activeTab === 'screenshots' && <ScreenshotsTab target={target} />}
         {activeTab === 'commands' && <CommandsTab job={job} />}
+        {activeTab === 'diff' && <DiffTab target={target} />}
       </div>
     </div>
   );

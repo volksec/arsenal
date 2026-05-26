@@ -1007,6 +1007,53 @@ async def run_pipeline(
     job.progress = 100
     job.current_step = "done"
 
+    # Save recon snapshot for historical diff
+    try:
+        import json as _json
+        snapshot_path = os.path.join(outdir, "snapshot.json")
+        prev_path = os.path.join(outdir, "snapshot_prev.json")
+
+        # Rotate: current → prev
+        if os.path.exists(snapshot_path):
+            import shutil as _shutil
+            _shutil.copy2(snapshot_path, prev_path)
+
+        # Build snapshot from scan artefacts
+        subs = _read_lines(os.path.join(outdir, "subdomains.txt"))
+        hosts = _read_lines(os.path.join(outdir, "httpx.txt"))
+
+        nuclei_findings: list[dict] = []
+        nuclei_json_path = os.path.join(outdir, "nuclei.json")
+        if os.path.exists(nuclei_json_path):
+            with open(nuclei_json_path, "r", encoding="utf-8") as _f:
+                for _line in _f:
+                    _line = _line.strip()
+                    if not _line:
+                        continue
+                    try:
+                        _entry = _json.loads(_line)
+                        nuclei_findings.append({
+                            "template": _entry.get("template-id", ""),
+                            "name": _entry.get("info", {}).get("name", ""),
+                            "severity": _entry.get("info", {}).get("severity", "info").lower(),
+                            "host": _entry.get("host", ""),
+                        })
+                    except Exception:
+                        pass
+
+        snapshot = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "job_id": job.id,
+            "subdomains": subs,
+            "hosts": hosts,
+            "nuclei": nuclei_findings,
+        }
+        with open(snapshot_path, "w", encoding="utf-8") as _f:
+            _json.dump(snapshot, _f, indent=2)
+        job_log(f"Snapshot saved ({len(subs)} subs, {len(hosts)} hosts, {len(nuclei_findings)} vulns)", "INFO")
+    except Exception as exc:
+        logger.warning("Failed to save recon snapshot: %s", exc)
+
     try:
         from notifications import notify_pipeline_complete
         await notify_pipeline_complete(

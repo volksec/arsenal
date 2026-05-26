@@ -132,6 +132,10 @@ async function getNuclei(target) {
   return request('GET', `/api/reports/${encodeURIComponent(target)}/nuclei`);
 }
 
+async function getReconDiff(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/diff`);
+}
+
 async function getScreenshots(target, page = 1, pageSize = 20) {
   return request(
     'GET',
@@ -444,6 +448,7 @@ export const api = {
   getSubdomains,
   getHttpx,
   getNuclei,
+  getReconDiff,
   getScreenshots,
   screenshotUrl,
   exportReport,

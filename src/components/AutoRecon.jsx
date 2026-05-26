@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useWebSocket } from '../lib/useWebSocket.js';
+import { checkScope } from './tools/ScopeValidator.jsx';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -890,6 +891,7 @@ export default function AutoRecon({ user, onViewReport }) {
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError]   = useState('');
   const [launchSuccess, setLaunchSuccess] = useState('');
+  const [scopeWarning, setScopeWarning] = useState('');
 
   const [wordlists, setWordlists]         = useState([]);
   const [loadingWordlists, setLoadingWordlists] = useState(false);
@@ -1024,10 +1026,24 @@ export default function AutoRecon({ user, onViewReport }) {
                 className="input w-full font-mono"
                 type="text"
                 value={target}
-                onChange={e => setTarget(e.target.value)}
+                onChange={e => {
+                  setTarget(e.target.value)
+                  if (e.target.value.trim()) {
+                    const sc = checkScope(e.target.value.trim())
+                    setScopeWarning(!sc.inScope ? sc.reason : '')
+                  } else {
+                    setScopeWarning('')
+                  }
+                }}
                 placeholder="example.com"
                 disabled={launching}
               />
+              {scopeWarning && (
+                <div className="flex items-center gap-1.5 mt-1.5 text-xs text-yellow-400">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Fora do escopo: {scopeWarning}</span>
+                </div>
+              )}
             </div>
 
             {/* Steps */}
