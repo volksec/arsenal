@@ -27,14 +27,31 @@ function formatRelative(ts) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-function AddMonitorForm({ onSave, onCancel }) {
+function AddMonitorForm({ onSave, onBulkSave, onCancel }) {
+  const [bulk, setBulk] = useState(false);
+
+  // Single mode state
   const [form, setForm] = useState({ name: '', url: '', interval_minutes: 60 });
+
+  // Bulk mode state
+  const [bulkUrls, setBulkUrls]     = useState('');
+  const [bulkPrefix, setBulkPrefix] = useState('monitor');
+  const [bulkInterval, setBulkInterval] = useState(60);
+
   const [saving, setSaving] = useState(false);
   const [error,  setError]  = useState('');
 
   function set(k, v) { setForm((f) => ({ ...f, [k]: v })); }
 
-  async function handleSubmit(e) {
+  function parsedBulkUrls() {
+    return bulkUrls
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .map((l) => (l.startsWith('http://') || l.startsWith('https://') ? l : `https://${l}`));
+  }
+
+  async function handleSubmitSingle(e) {
     e.preventDefault();
     if (!form.name.trim() || !form.url.trim()) {
       setError('Name and URL are required.');
@@ -50,53 +67,159 @@ function AddMonitorForm({ onSave, onCancel }) {
     }
   }
 
+  async function handleSubmitBulk(e) {
+    e.preventDefault();
+    const urls = parsedBulkUrls();
+    if (urls.length === 0) {
+      setError('No valid URLs found. Each line must start with http:// or https://');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const monitors = urls.map((url) => {
+        const hostname = (() => { try { return new URL(url).hostname; } catch { return url; } })();
+        return {
+          name: `${bulkPrefix}-${hostname}`,
+          url,
+          interval_minutes: Number(bulkInterval) || 60,
+        };
+      });
+      await onBulkSave(monitors);
+    } catch (err) {
+      setError(err.message || 'Failed to add monitors.');
+      setSaving(false);
+    }
+  }
+
+  const validBulkCount = parsedBulkUrls().length;
+
   return (
-    <div className="card border border-cyber-accent/30 bg-cyber-accent/3 p-4 animate-fade-in">
-      <h3 className="text-sm font-semibold text-slate-200 mb-3">Add Monitor</h3>
-      <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-32">
-          <label className="label text-xs">Name</label>
-          <input
-            className="input w-full text-sm"
-            value={form.name}
-            onChange={(e) => set('name', e.target.value)}
-            placeholder="My Target List"
-            autoFocus
-            disabled={saving}
-          />
-        </div>
-        <div className="flex-[2] min-w-48">
-          <label className="label text-xs">URL (newline-delimited file)</label>
-          <input
-            className="input w-full text-sm font-mono"
-            value={form.url}
-            onChange={(e) => set('url', e.target.value)}
-            placeholder="https://example.com/targets.txt"
-            disabled={saving}
-          />
-        </div>
-        <div className="min-w-28">
-          <label className="label text-xs">Interval (minutes)</label>
-          <input
-            className="input w-full text-sm"
-            type="number"
-            min="1"
-            value={form.interval_minutes}
-            onChange={(e) => set('interval_minutes', e.target.value)}
-            disabled={saving}
-          />
-        </div>
-        {error && <p className="text-red-400 text-xs w-full">{error}</p>}
-        <div className="flex items-center gap-2 ml-auto">
-          <button type="button" className="btn-ghost text-sm flex items-center gap-1" onClick={onCancel} disabled={saving}>
-            <X className="w-4 h-4" />Cancel
+    <div className="card border border-cyber-accent/30 bg-cyber-accent/3 p-4 animate-fade-in space-y-3">
+      {/* Mode toggle */}
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-200">
+          {bulk ? 'Bulk Import URLs' : 'Add Monitor'}
+        </h3>
+        <div className="flex items-center gap-1 bg-cyber-panel rounded-md p-0.5">
+          <button
+            type="button"
+            onClick={() => { setBulk(false); setError(''); }}
+            className={`px-3 py-1 text-xs rounded transition-colors ${!bulk ? 'bg-cyber-accent text-cyber-bg font-medium' : 'text-slate-400 hover:text-slate-200'}`}
+          >
+            Single
           </button>
-          <button type="submit" className="btn-primary text-sm flex items-center gap-1" disabled={saving || !form.name.trim() || !form.url.trim()}>
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-            Add Monitor
+          <button
+            type="button"
+            onClick={() => { setBulk(true); setError(''); }}
+            className={`px-3 py-1 text-xs rounded transition-colors ${bulk ? 'bg-cyber-accent text-cyber-bg font-medium' : 'text-slate-400 hover:text-slate-200'}`}
+          >
+            Bulk Import
           </button>
         </div>
-      </form>
+      </div>
+
+      {!bulk ? (
+        <form onSubmit={handleSubmitSingle} className="flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-32">
+            <label className="label text-xs">Name</label>
+            <input
+              className="input w-full text-sm"
+              value={form.name}
+              onChange={(e) => set('name', e.target.value)}
+              placeholder="My Target"
+              autoFocus
+              disabled={saving}
+            />
+          </div>
+          <div className="flex-[2] min-w-48">
+            <label className="label text-xs">URL</label>
+            <input
+              className="input w-full text-sm font-mono"
+              value={form.url}
+              onChange={(e) => set('url', e.target.value)}
+              placeholder="https://example.com"
+              disabled={saving}
+            />
+          </div>
+          <div className="min-w-28">
+            <label className="label text-xs">Interval (min)</label>
+            <input
+              className="input w-full text-sm"
+              type="number"
+              min="1"
+              value={form.interval_minutes}
+              onChange={(e) => set('interval_minutes', e.target.value)}
+              disabled={saving}
+            />
+          </div>
+          {error && <p className="text-red-400 text-xs w-full">{error}</p>}
+          <div className="flex items-center gap-2 ml-auto">
+            <button type="button" className="btn-ghost text-sm flex items-center gap-1" onClick={onCancel} disabled={saving}>
+              <X className="w-4 h-4" />Cancel
+            </button>
+            <button type="submit" className="btn-primary text-sm flex items-center gap-1" disabled={saving || !form.name.trim() || !form.url.trim()}>
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              Add Monitor
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={handleSubmitBulk} className="space-y-3">
+          <div>
+            <label className="label text-xs">URLs (uma por linha — com ou sem http:// · https:// será adicionado automaticamente)</label>
+            <textarea
+              className="input w-full text-sm font-mono"
+              rows={8}
+              value={bulkUrls}
+              onChange={(e) => setBulkUrls(e.target.value)}
+              placeholder={'https://example.com\nhttps://target.io\nhttps://app.site.com'}
+              disabled={saving}
+              style={{ resize: 'vertical' }}
+            />
+            {validBulkCount > 0 && (
+              <p className="text-xs text-cyber-accent mt-1">{validBulkCount} URL{validBulkCount !== 1 ? 's' : ''} válida{validBulkCount !== 1 ? 's' : ''} detectada{validBulkCount !== 1 ? 's' : ''}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-32">
+              <label className="label text-xs">Prefixo do nome</label>
+              <input
+                className="input w-full text-sm"
+                value={bulkPrefix}
+                onChange={(e) => setBulkPrefix(e.target.value)}
+                placeholder="monitor"
+                disabled={saving}
+              />
+            </div>
+            <div className="min-w-28">
+              <label className="label text-xs">Interval (min)</label>
+              <input
+                className="input w-full text-sm"
+                type="number"
+                min="1"
+                value={bulkInterval}
+                onChange={(e) => setBulkInterval(e.target.value)}
+                disabled={saving}
+              />
+            </div>
+          </div>
+          {error && <p className="text-red-400 text-xs">{error}</p>}
+          <div className="flex items-center gap-2 justify-end">
+            <button type="button" className="btn-ghost text-sm flex items-center gap-1" onClick={onCancel} disabled={saving}>
+              <X className="w-4 h-4" />Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary text-sm flex items-center gap-1"
+              disabled={saving || validBulkCount === 0}
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              {saving ? 'Adicionando...' : `Adicionar ${validBulkCount} monitor${validBulkCount !== 1 ? 's' : ''}`}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
@@ -135,6 +258,15 @@ export default function MonitorsView() {
     await api.addMonitor(data);
     setAdding(false);
     flash('Monitor added.');
+    await fetchMonitors();
+  }
+
+  async function handleBulkAdd(monitors) {
+    for (const m of monitors) {
+      await api.addMonitor(m);
+    }
+    setAdding(false);
+    flash(`${monitors.length} monitor${monitors.length !== 1 ? 's' : ''} adicionado${monitors.length !== 1 ? 's' : ''}.`);
     await fetchMonitors();
   }
 
@@ -189,7 +321,7 @@ export default function MonitorsView() {
 
       {/* Add form */}
       {adding && (
-        <AddMonitorForm onSave={handleAdd} onCancel={() => setAdding(false)} />
+        <AddMonitorForm onSave={handleAdd} onBulkSave={handleBulkAdd} onCancel={() => setAdding(false)} />
       )}
 
       {/* Monitors list */}

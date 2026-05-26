@@ -1,34 +1,73 @@
 """
 AI Assistant router for PentestArsenal Backend.
-Proxies requests to the Anthropic Messages API using aiohttp.
-Exports: ai_router (APIRouter with prefix="/api/ai")
+Supports Anthropic (Claude), OpenAI (ChatGPT) and DeepSeek.
+Config is stored in DATA_DIR/ai_config.json so keys can be set via UI without restart.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 from typing import Optional
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from auth import UserInDB, get_current_user
+from auth import UserInDB, get_current_user, require_admin
 from config import settings
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Settings shim – read ANTHROPIC_API_KEY and AI_MODEL from Settings,
-# falling back to sensible defaults if the fields don't exist yet.
+# Config persistence
 # ---------------------------------------------------------------------------
 
-ANTHROPIC_API_KEY: str = getattr(settings, "ANTHROPIC_API_KEY", "")
-AI_MODEL: str = getattr(settings, "AI_MODEL", "claude-haiku-4-5-20251001")
+_CONFIG_FILE = os.path.join(settings.DATA_DIR, "ai_config.json")
+
+_DEFAULT_MODELS = {
+    "anthropic": "claude-haiku-4-5-20251001",
+    "openai":    "gpt-4o-mini",
+    "deepseek":  "deepseek-chat",
+    "ollama":    "llama3.2",
+}
+
+_DEFAULT_CONFIG: dict = {
+    "provider":       "anthropic",
+    "anthropic_key":  getattr(settings, "ANTHROPIC_API_KEY", ""),
+    "openai_key":     "",
+    "deepseek_key":   "",
+    "ollama_url":     "http://localhost:11434",
+    "model":          _DEFAULT_MODELS["anthropic"],
+}
+
+
+def _load_config() -> dict:
+    if os.path.exists(_CONFIG_FILE):
+        try:
+            with open(_CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            # Merge with defaults so new keys always exist
+            return {**_DEFAULT_CONFIG, **data}
+        except Exception as exc:
+            logger.warning("Failed to load ai_config.json: %s", exc)
+    return dict(_DEFAULT_CONFIG)
+
+
+def _save_config(cfg: dict) -> None:
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+    with open(_CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Provider dispatch
+# ---------------------------------------------------------------------------
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
-ANTHROPIC_VERSION = "2023-06-01"
-MAX_TOKENS = 1024
-TIMEOUT_SECS = 15
+OPENAI_URL    = "https://api.openai.com/v1/chat/completions"
+DEEPSEEK_URL  = "https://api.deepseek.com/v1/chat/completions"
+OLLAMA_PATH   = "/api/chat"
 
 SYSTEM_PROMPT = (
     "You are a security assistant for an authorized penetration testing and bug bounty "
@@ -37,20 +76,97 @@ SYSTEM_PROMPT = (
     "should only be used in authorized environments."
 )
 
+TIMEOUT_SECS = 30
+MAX_TOKENS   = 2048
+
+
+async def _call_anthropic(key: str, model: str, messages: list[dict]) -> str:
+    payload = {
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "system": SYSTEM_PROMPT,
+        "messages": messages,
+    }
+    headers = {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECS)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(ANTHROPIC_URL, json=payload, headers=headers) as resp:
+            body = await resp.json()
+            if resp.status == 200:
+                return body["content"][0]["text"]
+            err = body.get("error", {}).get("message") or f"HTTP {resp.status}"
+            if resp.status == 401:
+                raise HTTPException(503, detail="Chave API Anthropic inválida.")
+            if resp.status == 429:
+                raise HTTPException(429, detail=err)
+            raise HTTPException(502, detail=f"Anthropic: {err}")
+
+
+async def _call_openai_compat(url: str, key: str, model: str, messages: list[dict], provider: str) -> str:
+    """Shared logic for OpenAI and DeepSeek (both use OpenAI-compatible API)."""
+    msgs_with_system = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+    payload = {
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "messages": msgs_with_system,
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+    timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECS)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(url, json=payload, headers=headers) as resp:
+            body = await resp.json()
+            if resp.status == 200:
+                return body["choices"][0]["message"]["content"]
+            err = body.get("error", {}).get("message") or f"HTTP {resp.status}"
+            if resp.status == 401:
+                raise HTTPException(503, detail=f"Chave API {provider} inválida.")
+            if resp.status == 429:
+                raise HTTPException(429, detail=err)
+            raise HTTPException(502, detail=f"{provider}: {err}")
+
+
+async def _call_ollama(base_url: str, model: str, messages: list[dict]) -> str:
+    """Call local Ollama instance — no API key required."""
+    url = base_url.rstrip("/") + OLLAMA_PATH
+    msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+    payload = {"model": model, "messages": msgs, "stream": False}
+    timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECS)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(url, json=payload) as resp:
+            if resp.status == 200:
+                body = await resp.json()
+                return body["message"]["content"]
+            text = await resp.text()
+            raise HTTPException(502, detail=f"Ollama ({resp.status}): {text[:200]}")
+
+
 # ---------------------------------------------------------------------------
 # Pydantic schemas
 # ---------------------------------------------------------------------------
 
-
 class ChatMessage(BaseModel):
-    role: str  # "user" or "assistant"
+    role: str
     content: str
-
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     context: Optional[str] = None
 
+class AIConfigUpdate(BaseModel):
+    provider:      Optional[str] = None
+    anthropic_key: Optional[str] = None
+    openai_key:    Optional[str] = None
+    deepseek_key:  Optional[str] = None
+    ollama_url:    Optional[str] = None
+    model:         Optional[str] = None
+    clear_keys:    list[str] = []
 
 # ---------------------------------------------------------------------------
 # Router
@@ -61,12 +177,82 @@ ai_router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 @ai_router.get("/status")
 async def ai_status(_: UserInDB = Depends(get_current_user)) -> dict:
-    """Return whether the AI assistant is available (API key configured)."""
-    key = ANTHROPIC_API_KEY
+    cfg = _load_config()
+    provider = cfg.get("provider", "anthropic")
+    if provider == "ollama":
+        available = True  # No key needed; connection tested at chat time
+    else:
+        key_map = {
+            "anthropic": cfg.get("anthropic_key", ""),
+            "openai":    cfg.get("openai_key", ""),
+            "deepseek":  cfg.get("deepseek_key", ""),
+        }
+        key = key_map.get(provider, "")
+        available = bool(key and key.strip())
     return {
-        "available": bool(key and key.strip()),
-        "model": AI_MODEL,
+        "available":  available,
+        "provider":   provider,
+        "model":      cfg.get("model", _DEFAULT_MODELS.get(provider, "")),
+        "ollama_url": cfg.get("ollama_url", "http://localhost:11434") if provider == "ollama" else None,
     }
+
+
+@ai_router.get("/config")
+async def get_ai_config(_: UserInDB = Depends(get_current_user)) -> dict:
+    cfg = _load_config()
+    def _mask(k: str) -> str:
+        if not k or len(k) < 8:
+            return "•" * len(k) if k else ""
+        return k[:6] + "••••" + k[-4:]
+    return {
+        "provider":      cfg.get("provider", "anthropic"),
+        "model":         cfg.get("model", ""),
+        "anthropic_key": _mask(cfg.get("anthropic_key", "")),
+        "openai_key":    _mask(cfg.get("openai_key", "")),
+        "deepseek_key":  _mask(cfg.get("deepseek_key", "")),
+        "ollama_url":    cfg.get("ollama_url", "http://localhost:11434"),
+        "has_anthropic": bool(cfg.get("anthropic_key", "").strip()),
+        "has_openai":    bool(cfg.get("openai_key", "").strip()),
+        "has_deepseek":  bool(cfg.get("deepseek_key", "").strip()),
+    }
+
+
+@ai_router.put("/config")
+async def update_ai_config(
+    req: AIConfigUpdate,
+    _: UserInDB = Depends(require_admin),
+) -> dict:
+    cfg = _load_config()
+
+    # Explicit key clearing
+    _clearable = {"anthropic_key", "openai_key", "deepseek_key"}
+    for k in req.clear_keys:
+        if k in _clearable:
+            cfg[k] = ""
+
+    if req.provider is not None:
+        if req.provider not in ("anthropic", "openai", "deepseek", "ollama"):
+            raise HTTPException(400, detail="provider must be anthropic, openai, deepseek, or ollama")
+        cfg["provider"] = req.provider
+        # Auto-set default model for new provider if model wasn't explicitly provided
+        if req.model is None:
+            cfg["model"] = _DEFAULT_MODELS.get(req.provider, cfg.get("model", ""))
+
+    # Only update keys if a non-empty value is provided (don't clear on masked re-submit)
+    if req.anthropic_key is not None and req.anthropic_key.strip() and "••••" not in req.anthropic_key:
+        cfg["anthropic_key"] = req.anthropic_key.strip()
+    if req.openai_key is not None and req.openai_key.strip() and "••••" not in req.openai_key:
+        cfg["openai_key"] = req.openai_key.strip()
+    if req.deepseek_key is not None and req.deepseek_key.strip() and "••••" not in req.deepseek_key:
+        cfg["deepseek_key"] = req.deepseek_key.strip()
+    if req.model is not None and req.model.strip():
+        cfg["model"] = req.model.strip()
+    if req.ollama_url is not None and req.ollama_url.strip():
+        cfg["ollama_url"] = req.ollama_url.strip()
+
+    _save_config(cfg)
+    logger.info("AI config updated: provider=%s model=%s", cfg["provider"], cfg["model"])
+    return await get_ai_config(_)
 
 
 @ai_router.post("/chat")
@@ -74,128 +260,61 @@ async def ai_chat(
     req: ChatRequest,
     _: UserInDB = Depends(get_current_user),
 ) -> dict:
-    """
-    Forward a conversation to the Anthropic Messages API and return the reply.
+    cfg = _load_config()
+    provider = cfg.get("provider", "anthropic")
+    model    = cfg.get("model", _DEFAULT_MODELS.get(provider, ""))
 
-    - If ``context`` is provided it is prepended to the last user message.
-    - Returns ``{"reply": str}`` on success.
-    - Raises 503 when no API key is configured.
-    - Raises 502 on upstream Anthropic errors.
-    - Raises 429 on rate-limit responses.
-    """
-    key = ANTHROPIC_API_KEY
-    if not key or not key.strip():
+    key_map = {
+        "anthropic": cfg.get("anthropic_key", ""),
+        "openai":    cfg.get("openai_key", ""),
+        "deepseek":  cfg.get("deepseek_key", ""),
+    }
+    key = key_map.get(provider, "").strip()
+
+    if provider != "ollama" and not key:
         raise HTTPException(
-            status_code=503,
-            detail="Assistente IA indisponível. Configure ANTHROPIC_API_KEY no backend.",
+            503,
+            detail=f"Configure a chave API para o provider '{provider}' nas configurações do AI Assistant.",
         )
 
     if not req.messages:
-        raise HTTPException(status_code=400, detail="messages cannot be empty")
+        raise HTTPException(400, detail="messages cannot be empty")
 
-    # Build the messages list, injecting context into the last user message.
+    # Build message list (inject context into last user message)
     messages: list[dict] = []
     for i, msg in enumerate(req.messages):
-        role = msg.role
         content = msg.content
-
-        # Prepend context to the last user message only
         if (
             req.context
             and req.context.strip()
             and i == len(req.messages) - 1
-            and role == "user"
+            and msg.role == "user"
         ):
             content = f"[Contexto: {req.context.strip()}]\n\n{content}"
+        messages.append({"role": msg.role, "content": content})
 
-        messages.append({"role": role, "content": content})
-
-    # Truncate to at most 20 messages to stay within token budget
     if len(messages) > 20:
         messages = messages[-20:]
 
-    payload = {
-        "model": AI_MODEL,
-        "max_tokens": MAX_TOKENS,
-        "system": SYSTEM_PROMPT,
-        "messages": messages,
-    }
-
-    headers = {
-        "x-api-key": key.strip(),
-        "anthropic-version": ANTHROPIC_VERSION,
-        "content-type": "application/json",
-    }
-
-    timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECS)
-
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(ANTHROPIC_URL, json=payload, headers=headers) as resp:
-                status_code = resp.status
-
-                if status_code == 200:
-                    data = await resp.json()
-                    # Extract text from first content block
-                    try:
-                        reply = data["content"][0]["text"]
-                    except (KeyError, IndexError, TypeError) as exc:
-                        logger.error("Unexpected Anthropic response shape: %s | %s", data, exc)
-                        raise HTTPException(
-                            status_code=502,
-                            detail="Resposta inesperada da API Anthropic.",
-                        ) from exc
-                    return {"reply": reply}
-
-                if status_code == 401:
-                    logger.warning("Anthropic API returned 401 — invalid key")
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Chave API inválida. Verifique ANTHROPIC_API_KEY.",
-                    )
-
-                if status_code == 429:
-                    error_body: dict = {}
-                    try:
-                        error_body = await resp.json()
-                    except Exception:
-                        pass
-                    detail = (
-                        error_body.get("error", {}).get("message")
-                        or "Rate limit atingido. Tente novamente mais tarde."
-                    )
-                    raise HTTPException(status_code=429, detail=detail)
-
-                # Generic upstream error
-                error_body = {}
-                try:
-                    error_body = await resp.json()
-                except Exception:
-                    pass
-                detail = (
-                    error_body.get("error", {}).get("message")
-                    or f"Erro da API Anthropic (HTTP {status_code})."
-                )
-                logger.error("Anthropic API error %d: %s", status_code, detail)
-                raise HTTPException(status_code=502, detail=detail)
-
+        if provider == "anthropic":
+            reply = await _call_anthropic(key, model, messages)
+        elif provider == "openai":
+            reply = await _call_openai_compat(OPENAI_URL, key, model, messages, "OpenAI")
+        elif provider == "deepseek":
+            reply = await _call_openai_compat(DEEPSEEK_URL, key, model, messages, "DeepSeek")
+        elif provider == "ollama":
+            ollama_url = cfg.get("ollama_url", "http://localhost:11434")
+            reply = await _call_ollama(ollama_url, model, messages)
+        else:
+            raise HTTPException(400, detail=f"Provider desconhecido: {provider}")
     except HTTPException:
         raise
     except aiohttp.ClientConnectorError as exc:
-        logger.error("Could not connect to Anthropic API: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível conectar à API Anthropic.",
-        ) from exc
-    except TimeoutError as exc:
-        logger.error("Anthropic API request timed out")
-        raise HTTPException(
-            status_code=504,
-            detail="Timeout ao chamar a API Anthropic. Tente novamente.",
-        ) from exc
+        raise HTTPException(502, detail=f"Não foi possível conectar à API {provider}: {exc}") from exc
+    except TimeoutError:
+        raise HTTPException(504, detail=f"Timeout ao chamar {provider}. Tente novamente.")
     except aiohttp.ClientError as exc:
-        logger.error("aiohttp error calling Anthropic API: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail=f"Erro de conexão com a API Anthropic: {exc}",
-        ) from exc
+        raise HTTPException(502, detail=f"Erro de conexão com {provider}: {exc}") from exc
+
+    return {"reply": reply}

@@ -21,8 +21,10 @@ from fastapi import (
     APIRouter,
     Depends,
     FastAPI,
+    File,
     HTTPException,
     Query,
+    UploadFile,
     WebSocket,
     WebSocketDisconnect,
     status,
@@ -37,6 +39,7 @@ from auth import (
     auth_router,
     ensure_default_admin,
     get_current_user,
+    get_current_user_flexible,
     require_admin,
     users_router,
 )
@@ -245,6 +248,9 @@ async def create_job(
     target = req.target.strip()
     if not target:
         raise HTTPException(status_code=400, detail="Target cannot be empty")
+    # Prevent path traversal — target becomes a filesystem directory name
+    if ".." in target or "/" in target or "\\" in target:
+        raise HTTPException(status_code=400, detail="Invalid target: must be a valid domain name")
 
     job = Job(
         id=f"job_{uuid.uuid4().hex[:8]}",
@@ -301,6 +307,19 @@ async def resume_job(
     return job_to_dict(job) if job else {"status": "running"}
 
 
+class DeleteCompletedRequest(BaseModel):
+    job_ids: list[str] = []  # empty list = delete all
+
+
+@jobs_router.delete("/completed")
+async def delete_completed_jobs(
+    req: DeleteCompletedRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    count = job_manager.delete_completed(req.job_ids)
+    return {"deleted": count}
+
+
 @jobs_router.delete("/{job_id}")
 async def cancel_job(
     job_id: str, _: UserInDB = Depends(get_current_user)
@@ -319,6 +338,26 @@ app.include_router(jobs_router)
 # ---------------------------------------------------------------------------
 
 reports_router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+
+_REPORT_EXCLUDE = {"wordlists"}
+_REPORT_INDICATORS = {"subdomains.txt", "httpx.txt", "nuclei.txt", "nuclei.json", "screenshots"}
+
+
+@reports_router.get("/")
+async def list_report_targets(_: UserInDB = Depends(get_current_user)) -> list:
+    """Return list of directories in DATA_DIR that contain scan results."""
+    data_dir = Path(settings.DATA_DIR)
+    targets: list[str] = []
+    if data_dir.exists():
+        for entry in sorted(data_dir.iterdir()):
+            if entry.is_dir() and entry.name not in _REPORT_EXCLUDE:
+                try:
+                    if {f.name for f in entry.iterdir()} & _REPORT_INDICATORS:
+                        targets.append(entry.name)
+                except Exception:
+                    pass
+    return targets
 
 
 def _target_dir(target: str) -> str:
@@ -478,7 +517,7 @@ async def report_screenshots(
 async def serve_screenshot(
     target: str,
     filename: str,
-    _: UserInDB = Depends(get_current_user),
+    _: UserInDB = Depends(get_current_user_flexible),
 ) -> FileResponse:
     tdir = _assert_target(target)
     # Sanitize filename
@@ -556,6 +595,17 @@ async def export_report(
     return report
 
 
+@reports_router.delete("/{target}")
+async def delete_report_target(
+    target: str,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    tdir = _assert_target(target)
+    import shutil
+    shutil.rmtree(tdir, ignore_errors=True)
+    return {"deleted": target}
+
+
 app.include_router(reports_router)
 
 # ---------------------------------------------------------------------------
@@ -586,6 +636,108 @@ async def install_tool(
 ) -> dict:
     success = await try_install(tool_name)
     return {"tool": tool_name, "success": success}
+
+
+@system_router.get("/wordlist-info")
+async def wordlist_info(
+    path: str = Query(..., description="Path to a wordlist file"),
+    preview_lines: int = Query(20, ge=1, le=100),
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    """Return line count and first N lines of a wordlist file."""
+    import pathlib
+
+    p = pathlib.Path(path).resolve()
+
+    # Restrict reads to the wordlists directory — prevents arbitrary file disclosure
+    allowed = _WORDLISTS_DIR.resolve()
+    if not str(p).startswith(str(allowed)):
+        raise HTTPException(status_code=400, detail="Path must be inside the wordlists directory")
+
+    if not p.exists():
+        return {"exists": False, "path": path, "lines": 0, "preview": [], "size_bytes": 0}
+
+    if not p.is_file():
+        raise HTTPException(status_code=400, detail="Not a file")
+
+    try:
+        size = p.stat().st_size
+        preview: list[str] = []
+        total_lines = 0
+        async with aiofiles.open(str(p), "r", encoding="utf-8", errors="replace") as f:
+            async for line in f:
+                total_lines += 1
+                stripped = line.rstrip("\n\r")
+                if stripped and len(preview) < preview_lines:
+                    preview.append(stripped)
+
+        return {
+            "exists": True,
+            "path": path,
+            "lines": total_lines,
+            "preview": preview,
+            "size_bytes": size,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+_WORDLISTS_DIR = Path(settings.DATA_DIR) / "wordlists"
+_SAFE_NAME_RE = re.compile(r"[^\w\-. ]")
+_MAX_WORDLIST_BYTES = 100 * 1024 * 1024  # 100 MB
+
+
+@system_router.get("/wordlists")
+async def list_wordlists(_: UserInDB = Depends(get_current_user)) -> list:
+    _WORDLISTS_DIR.mkdir(parents=True, exist_ok=True)
+    results = []
+    for f in sorted(_WORDLISTS_DIR.iterdir()):
+        if f.is_file():
+            results.append({
+                "name": f.name,
+                "path": str(f),
+                "size_bytes": f.stat().st_size,
+            })
+    return results
+
+
+@system_router.post("/wordlists/upload")
+async def upload_wordlist(
+    file: UploadFile = File(...),
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    _WORDLISTS_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = _SAFE_NAME_RE.sub("_", file.filename or "wordlist.txt")
+    if not safe_name:
+        safe_name = "wordlist.txt"
+    dest = _WORDLISTS_DIR / safe_name
+    # Read up to limit + 1 to detect oversized uploads without buffering everything
+    content = await file.read(_MAX_WORDLIST_BYTES + 1)
+    if len(content) > _MAX_WORDLIST_BYTES:
+        raise HTTPException(status_code=413, detail="Wordlist exceeds 100 MB limit")
+    async with aiofiles.open(str(dest), "wb") as out:
+        await out.write(content)
+    return {
+        "name": dest.name,
+        "path": str(dest),
+        "size_bytes": dest.stat().st_size,
+    }
+
+
+@system_router.delete("/wordlists/{filename}")
+async def delete_wordlist(
+    filename: str,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    safe_name = _SAFE_NAME_RE.sub("_", filename)
+    dest = _WORDLISTS_DIR / safe_name
+    if not dest.exists() or not dest.is_file():
+        raise HTTPException(status_code=404, detail="Wordlist not found")
+    # make sure it's inside _WORDLISTS_DIR (path traversal guard)
+    if not str(dest.resolve()).startswith(str(_WORDLISTS_DIR.resolve())):
+        raise HTTPException(status_code=400, detail="Invalid path")
+    dest.unlink()
+    return {"deleted": safe_name}
 
 
 app.include_router(system_router)
@@ -787,7 +939,23 @@ app.include_router(sysreptor_router)
 
 
 @app.websocket("/ws")
-async def websocket_endpoint(ws: WebSocket) -> None:
+async def websocket_endpoint(ws: WebSocket, token: Optional[str] = Query(None)) -> None:
+    # Authenticate before accepting the connection
+    from auth import decode_token, get_user
+    try:
+        if not token:
+            await ws.close(code=4001)
+            return
+        payload = decode_token(token)
+        username = payload.get("sub")
+        user = get_user(username) if username else None
+        if not user or not user.active:
+            await ws.close(code=4001)
+            return
+    except Exception:
+        await ws.close(code=4001)
+        return
+
     await ws_manager.connect(ws)
     logger.debug("WebSocket client connected: %s", ws.client)
 

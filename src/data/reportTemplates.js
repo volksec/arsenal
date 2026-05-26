@@ -367,6 +367,142 @@ O endpoint \`{{endpoint}}\` é vulnerável a **{{vulnType}}** com interação ou
 ## Remediação
 {{remediation}}
 `
+  },
+  {
+    id: 'sysreptor-finding',
+    title: 'SysReptor — Finding Template',
+    description: 'Template de achado no formato SysReptor (campos: title, cvss, severity, affected_components, description, impact, recommendation, poc, references).',
+    template: `# {{title}}
+
+| Field                  | Value |
+|------------------------|-------|
+| **Severity**           | {{severity}} |
+| **CVSS Vector**        | \`{{cvss}}\` |
+| **CVSS Score**         | {{cvss_score}} |
+| **CWE**                | {{cwe}} |
+| **Affected Components**| {{affected_components}} |
+
+---
+
+## Description
+{{description}}
+
+## Impact
+{{impact}}
+
+## Proof of Concept
+\`\`\`
+{{proof_of_concept}}
+\`\`\`
+
+## Recommendation
+{{recommendation}}
+
+### Short Recommendation
+{{short_recommendation}}
+
+## References
+{{references}}
+`
+  },
+  {
+    id: 'sysreptor-report',
+    title: 'SysReptor — Full Pentest Report',
+    description: 'Estrutura completa de relatório de pentest no formato SysReptor (executive summary + findings list).',
+    template: `# Penetration Test Report
+
+## Document Information
+
+| Field        | Value |
+|--------------|-------|
+| **Client**   | {{customer}} |
+| **Project**  | {{title}} |
+| **Version**  | {{report_version}} |
+| **Date**     | {{report_date}} |
+| **Pentesters** | {{pentesters}} |
+| **Reviewed by** | {{reviewer}} |
+
+---
+
+## Executive Summary
+
+{{executive_summary}}
+
+### Findings Overview
+
+| Severity   | Count |
+|------------|-------|
+| Critical   | {{count_critical}} |
+| High       | {{count_high}} |
+| Medium     | {{count_medium}} |
+| Low        | {{count_low}} |
+| Info       | {{count_info}} |
+| **Total**  | **{{count_total}}** |
+
+---
+
+## Scope
+
+### In-Scope Assets
+{{scope_description}}
+
+### Out-of-Scope
+{{out_of_scope}}
+
+### Testing Period
+{{start_date}} — {{end_date}}
+
+---
+
+## Methodology
+
+{{methodology}}
+
+---
+
+## Findings
+
+### Finding #1 — {{finding_1_title}}
+
+**Severity:** {{finding_1_severity}}
+**CVSS:** \`{{finding_1_cvss}}\`
+**Affected Component:** {{finding_1_component}}
+
+#### Description
+{{finding_1_description}}
+
+#### Impact
+{{finding_1_impact}}
+
+#### Proof of Concept
+\`\`\`
+{{finding_1_poc}}
+\`\`\`
+
+#### Recommendation
+{{finding_1_recommendation}}
+
+#### References
+{{finding_1_references}}
+
+---
+
+## Remediation Plan
+
+| Finding | Severity | Responsible | Deadline | Status |
+|---------|----------|-------------|----------|--------|
+| {{finding_1_title}} | {{finding_1_severity}} | {{responsible}} | {{deadline}} | Open |
+
+---
+
+## Conclusion
+
+{{conclusion}}
+
+---
+
+*Report generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal) · SysReptor template*
+`
   }
 ]
 

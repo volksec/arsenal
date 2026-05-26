@@ -261,6 +261,27 @@ class JobManager:
             logger.error("Failed to read completed_jobs.json: %s", exc)
             return []
 
+    def delete_completed(self, job_ids: list[str]) -> int:
+        """Remove jobs by ID from completed_jobs.json. Empty list = clear all."""
+        path = _completed_path()
+        if not os.path.exists(path):
+            return 0
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                jobs = json.load(f)
+            original = len(jobs)
+            if job_ids:
+                keep = set(job_ids)
+                jobs = [j for j in jobs if j.get("id") not in keep]
+            else:
+                jobs = []
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(jobs, f, indent=2)
+            return original - len(jobs)
+        except Exception as exc:
+            logger.error("Failed to delete from completed_jobs.json: %s", exc)
+            return 0
+
     # ------------------------------------------------------------------
     # Worker
     # ------------------------------------------------------------------

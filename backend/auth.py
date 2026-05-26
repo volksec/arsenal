@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import aiofiles
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+# Optional variant — does not raise when header is absent (needed for query-param fallback)
+_oauth2_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
 def _users_path() -> str:
@@ -223,6 +225,35 @@ async def require_admin(user: UserInDB = Depends(get_current_user)) -> UserInDB:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required",
         )
+    return user
+
+
+async def get_current_user_flexible(
+    bearer: Optional[str] = Depends(_oauth2_optional),
+    token: Optional[str] = Query(None, alias="token"),
+) -> UserInDB:
+    """Like get_current_user but also accepts ?token= query param.
+    Used for endpoints loaded directly by the browser (e.g. <img src>).
+    """
+    resolved = bearer or token
+    if not resolved:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    payload = decode_token(resolved)
+    username: Optional[str] = payload.get("sub")
+    if username is None:
+        raise credentials_exception
+    user = get_user(username)
+    if user is None or not user.active:
+        raise credentials_exception
     return user
 
 

@@ -80,15 +80,19 @@ async function me() {
 
 // Jobs
 async function getJobs() {
-  return request('GET', '/api/jobs');
+  return request('GET', '/api/jobs/');
 }
 
 async function getCompletedJobs() {
   return request('GET', '/api/jobs/completed');
 }
 
+async function deleteCompletedJobs(jobIds = []) {
+  return request('DELETE', '/api/jobs/completed', { job_ids: jobIds });
+}
+
 async function createJob(target, steps, options = {}) {
-  return request('POST', '/api/jobs', { target, steps, options });
+  return request('POST', '/api/jobs/', { target, steps, options });
 }
 
 async function getJob(id) {
@@ -107,7 +111,15 @@ async function cancelJob(id) {
   return request('DELETE', `/api/jobs/${id}`);
 }
 
+async function deleteReportTarget(target) {
+  return request('DELETE', `/api/reports/${encodeURIComponent(target)}`);
+}
+
 // Reports
+async function getReportTargets() {
+  return request('GET', '/api/reports/');
+}
+
 async function getSubdomains(target) {
   return request('GET', `/api/reports/${encodeURIComponent(target)}/subdomains`);
 }
@@ -157,6 +169,36 @@ async function installTool(name) {
   return request('POST', `/api/system/tools/${encodeURIComponent(name)}/install`);
 }
 
+async function getWordlistInfo(path, previewLines = 20) {
+  const qs = new URLSearchParams({ path, preview_lines: previewLines });
+  return request('GET', `/api/system/wordlist-info?${qs}`);
+}
+
+async function getWordlists() {
+  return request('GET', '/api/system/wordlists');
+}
+
+async function uploadWordlist(file) {
+  const base = getBaseUrl();
+  const token = getToken();
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(`${base}/api/system/wordlists/upload`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function deleteWordlist(filename) {
+  return request('DELETE', `/api/system/wordlists/${encodeURIComponent(filename)}`);
+}
+
 // Logs
 async function getLogs(params = {}) {
   const qs = new URLSearchParams();
@@ -166,16 +208,16 @@ async function getLogs(params = {}) {
   if (params.limit != null) qs.set('limit', params.limit);
   if (params.offset != null) qs.set('offset', params.offset);
   const query = qs.toString() ? `?${qs.toString()}` : '';
-  return request('GET', `/api/logs${query}`);
+  return request('GET', `/api/logs/${query}`);
 }
 
 // Monitors
 async function getMonitors() {
-  return request('GET', '/api/monitors');
+  return request('GET', '/api/monitors/');
 }
 
 async function addMonitor(data) {
-  return request('POST', '/api/monitors', data);
+  return request('POST', '/api/monitors/', data);
 }
 
 async function deleteMonitor(id) {
@@ -184,11 +226,11 @@ async function deleteMonitor(id) {
 
 // Users
 async function getUsers() {
-  return request('GET', '/api/users');
+  return request('GET', '/api/users/');
 }
 
 async function createUser(data) {
-  return request('POST', '/api/users', data);
+  return request('POST', '/api/users/', data);
 }
 
 async function updateUser(id, data) {
@@ -201,16 +243,24 @@ async function deleteUser(id) {
 
 // Settings
 async function getSettings() {
-  return request('GET', '/api/settings');
+  return request('GET', '/api/settings/');
 }
 
 async function updateSettings(data) {
-  return request('PUT', '/api/settings', data);
+  return request('PUT', '/api/settings/', data);
 }
 
 // AI Assistant
 async function aiStatus() {
   return request('GET', '/api/ai/status');
+}
+
+async function getAiConfig() {
+  return request('GET', '/api/ai/config');
+}
+
+async function updateAiConfig(data) {
+  return request('PUT', '/api/ai/config', data);
 }
 
 async function aiChat(messages, context = null) {
@@ -357,11 +407,14 @@ export const api = {
   me,
   getJobs,
   getCompletedJobs,
+  deleteCompletedJobs,
+  deleteReportTarget,
   createJob,
   getJob,
   pauseJob,
   resumeJob,
   cancelJob,
+  getReportTargets,
   getSubdomains,
   getHttpx,
   getNuclei,
@@ -371,6 +424,10 @@ export const api = {
   getSystemStats,
   getTools,
   installTool,
+  getWordlistInfo,
+  getWordlists,
+  uploadWordlist,
+  deleteWordlist,
   getLogs,
   getMonitors,
   addMonitor,
@@ -382,6 +439,8 @@ export const api = {
   getSettings,
   updateSettings,
   aiStatus,
+  getAiConfig,
+  updateAiConfig,
   aiChat,
   pdfStatus,
   exportReportPDF,
