@@ -18,7 +18,7 @@ const STATUS_COLORS = {
   reported:      { bar: 'bg-blue-500',   label: 'Reported' },
   resolved:      { bar: 'bg-green-500',  label: 'Resolved' },
   false_positive:{ bar: 'bg-slate-500',  label: 'False Positive' },
-  duplicate:     { bar: 'bg-purple-500', label: 'Duplicate' },
+  duplicate:     { bar: 'bg-zinc-500',   label: 'Duplicate' },
 }
 
 function MetricCard({ icon: Icon, label, value, sub, color = 'text-cyber-accent' }) {

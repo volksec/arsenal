@@ -196,7 +196,7 @@ function ToastContainer({ toasts, onRemove }) {
           className={`fade-in flex items-center gap-2 px-4 py-3 rounded-lg shadow-xl text-sm font-medium pointer-events-auto border
             ${t.type === 'success' ? 'bg-green-900/90 border-green-700/60 text-green-200' : ''}
             ${t.type === 'error'   ? 'bg-red-900/90 border-red-700/60 text-red-200' : ''}
-            ${t.type === 'info'    ? 'bg-cyan-900/90 border-cyan-700/60 text-cyan-200' : ''}
+            ${t.type === 'info'    ? 'bg-blue-900/90 border-blue-700/60 text-blue-200' : ''}
             ${t.type === 'warning' ? 'bg-yellow-900/90 border-yellow-700/60 text-yellow-200' : ''}
           `}
         >

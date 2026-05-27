@@ -586,7 +586,7 @@ function FindingsExplorer() {
               >
                 <input
                   type="checkbox"
-                  className="accent-cyan-400 shrink-0 ml-2"
+                  className="accent-red-500 shrink-0 ml-2"
                   checked={checkedTargets.has(target)}
                   onChange={e => toggleCheck(target, e)}
                   onClick={e => e.stopPropagation()}
@@ -775,7 +775,7 @@ function CompletedJobsPanel({ jobs, onViewReport, onDeleted }) {
       <label className="flex items-center gap-2 text-xs text-slate-500 mb-2 cursor-pointer hover:text-slate-300 select-none">
         <input
           type="checkbox"
-          className="accent-cyan-400"
+          className="accent-red-500"
           checked={allSelected}
           onChange={toggleAll}
         />
@@ -794,7 +794,7 @@ function CompletedJobsPanel({ jobs, onViewReport, onDeleted }) {
           >
             <input
               type="checkbox"
-              className="accent-cyan-400 shrink-0"
+              className="accent-red-500 shrink-0"
               checked={selected.has(job.id)}
               onChange={() => toggleOne(job.id)}
             />
@@ -1068,7 +1068,7 @@ export default function AutoRecon({ user, onViewReport }) {
                     >
                       <input
                         type="checkbox"
-                        className="accent-cyan-400 w-3.5 h-3.5"
+                        className="accent-red-500 w-3.5 h-3.5"
                         checked={checked}
                         onChange={() => toggleStep(step.id)}
                         disabled={launching}

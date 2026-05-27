@@ -69,8 +69,8 @@ export default function JwtDecoder() {
       ) : (
         <>
           <Section title="Header" value={parsed.header} accent="text-red-400" />
-          <Section title="Payload" value={parsed.payload} accent="text-purple-400" />
-          <Section title="Signature" value={parsed.signature} accent="text-cyan-400" mono />
+          <Section title="Payload" value={parsed.payload} accent="text-orange-400" />
+          <Section title="Signature" value={parsed.signature} accent="text-red-400" mono />
 
           {parsed.warnings.length > 0 && (
             <div className="card p-4 lg:col-span-3 border-yellow-700/40 bg-yellow-900/10">

@@ -9,8 +9,8 @@ const ROLES = ['admin', 'operator', 'viewer'];
 
 function RoleBadge({ role }) {
   const styles = {
-    admin:    'bg-purple-500/20 text-purple-400 border-purple-500/30',
-    operator: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
+    admin:    'bg-red-600/20 text-red-400 border-red-600/30',
+    operator: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
     viewer:   'bg-slate-500/20 text-slate-400 border-slate-500/30',
   };
   const icons = { admin: Crown, operator: ShieldCheck, viewer: User };

@@ -118,7 +118,7 @@ function DetailModal({ persona, onClose }) {
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-cyber-border shrink-0">
           <div className="flex items-center gap-3">
-            <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold ${persona.sex === 'M' ? 'bg-cyber-accent/20 text-cyber-accent border border-cyber-accent/30' : 'bg-purple-500/20 text-purple-400 border border-purple-500/30'}`}>
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold ${persona.sex === 'M' ? 'bg-cyber-accent/20 text-cyber-accent border border-cyber-accent/30' : 'bg-pink-500/20 text-pink-400 border border-pink-500/30'}`}>
               {persona.firstName.charAt(0)}{persona.lastName.charAt(0)}
             </div>
             <div>
@@ -228,7 +228,7 @@ function PersonaCard({ persona, onSelect, copied, onCopy }) {
     <div className="card p-4 hover:border-cyber-accent/40 transition-colors group">
       {/* Avatar + name */}
       <div className="flex items-center gap-3 mb-3">
-        <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${isMale ? 'bg-cyber-accent/15 text-cyber-accent border border-cyber-accent/25' : 'bg-purple-500/15 text-purple-400 border border-purple-500/25'}`}>
+        <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${isMale ? 'bg-cyber-accent/15 text-cyber-accent border border-cyber-accent/25' : 'bg-pink-500/15 text-pink-400 border border-pink-500/25'}`}>
           {initials}
         </div>
         <div className="min-w-0 flex-1">
@@ -414,7 +414,7 @@ export default function Personas() {
                 max={100}
                 value={qty}
                 onChange={e => setQty(Number(e.target.value))}
-                className="flex-1 accent-cyan-400 cursor-pointer"
+                className="flex-1 accent-red-500 cursor-pointer"
               />
               <input
                 type="number"

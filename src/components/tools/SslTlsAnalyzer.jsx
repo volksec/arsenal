@@ -4,7 +4,7 @@ import { api } from '../../lib/api.js'
 
 const GRADE_COLORS = {
   A: 'text-green-400 border-green-500/40 bg-green-500/10',
-  B: 'text-cyan-400 border-cyan-500/40 bg-cyan-500/10',
+  B: 'text-sky-400 border-sky-500/40 bg-sky-500/10',
   C: 'text-yellow-400 border-yellow-500/40 bg-yellow-500/10',
   D: 'text-orange-400 border-orange-500/40 bg-orange-500/10',
   F: 'text-red-400 border-red-500/40 bg-red-500/10',

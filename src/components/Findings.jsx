@@ -607,7 +607,7 @@ function ImportModal({ onClose, onImport }) {
                 >
                   <input
                     type="checkbox"
-                    className="accent-cyan-400 mt-1 shrink-0"
+                    className="accent-red-500 mt-1 shrink-0"
                     checked={selected.has(f.id)}
                     onChange={() => toggleOne(f.id)}
                   />

@@ -195,7 +195,7 @@ function AiReportModal({ onClose, onGenerated }) {
           <div className="flex-1 overflow-y-auto divide-y divide-cyber-border/20">
             {sorted.map(f => (
               <label key={f.id} className="flex items-center gap-3 px-5 py-2.5 cursor-pointer hover:bg-cyber-card/40">
-                <input type="checkbox" className="accent-cyan-400 shrink-0"
+                <input type="checkbox" className="accent-red-500 shrink-0"
                   checked={selected.has(f.id)} onChange={() => {
                     const n = new Set(selected); n.has(f.id) ? n.delete(f.id) : n.add(f.id); setSelected(n)
                   }} />
