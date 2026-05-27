@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AlertTriangle, RefreshCw, X, Search, Loader2, FileText } from 'lucide-react';
+import { AlertTriangle, RefreshCw, X, Search, Loader2, FileText, Download } from 'lucide-react';
 import { api } from '../lib/api.js';
 
 const FILTERS_KEY = 'pa::logs::filters';
@@ -199,6 +199,23 @@ export default function LogsView({ liveLog = [] }) {
         >
           <X className="w-4 h-4" />
           Clear
+        </button>
+        <button
+          className="btn-secondary flex items-center gap-1 text-sm"
+          title="Export Audit Log (admin)"
+          onClick={async () => {
+            try {
+              const res = await api.exportAuditLog('json');
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url; a.download = 'audit_log.json'; a.click();
+              URL.revokeObjectURL(url);
+            } catch (e) { alert('Export failed: ' + e.message); }
+          }}
+        >
+          <Download className="w-4 h-4" />
+          Audit Log
         </button>
       </div>
 

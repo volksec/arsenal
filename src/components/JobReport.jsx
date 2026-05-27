@@ -4,7 +4,7 @@ import {
   Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
   Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   Filter, SortAsc, SortDesc, Search, ExternalLink, GitCompare,
-  Plus, Minus, Sparkles, Cloud, FileInput,
+  Plus, Minus, Sparkles, Cloud, FileInput, Cpu,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
@@ -15,6 +15,7 @@ const TABS = [
   { id: 'subdomains',   label: 'Subdomains',       icon: Globe },
   { id: 'livehosts',    label: 'Live Hosts',       icon: Server },
   { id: 'vulns',        label: 'Vulnerabilities',  icon: Shield },
+  { id: 'ports',        label: 'Ports',            icon: Cpu },
   { id: 'screenshots',  label: 'Screenshots',      icon: Camera },
   { id: 'commands',     label: 'Commands',         icon: Terminal },
   { id: 'cloud',        label: 'Cloud Assets',     icon: Cloud },
@@ -838,6 +839,109 @@ function CloudAssetsTab({ target }) {
   );
 }
 
+// ── Ports Tab ─────────────────────────────────────────────────────────────────
+const PORT_STATE_COLORS = {
+  open:     'text-green-400',
+  filtered: 'text-yellow-400',
+  closed:   'text-slate-500',
+}
+
+function PortsTab({ target }) {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState('')
+
+  useEffect(() => {
+    api.getNmapPorts(target)
+      .then(setData)
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [target])
+
+  if (loading) return <LoadingState />
+  if (error) return <ErrorState message={error} />
+
+  const hosts = data?.hosts || []
+  if (!hosts.length) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-slate-500 gap-3">
+        <Cpu className="w-10 h-10 opacity-30" />
+        <p className="text-sm">No port data available.</p>
+        <p className="text-xs text-slate-600">Run an nmap scan with XML output (-oA) to populate this tab.</p>
+      </div>
+    )
+  }
+
+  const q = filter.trim().toLowerCase()
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+          <input
+            className="input pl-8 text-sm w-48"
+            placeholder="Filtrar porta/serviço…"
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+          />
+        </div>
+        <span className="text-xs text-slate-500">
+          {hosts.length} host{hosts.length !== 1 ? 's' : ''} · {data?.total_ports ?? 0} portas
+        </span>
+      </div>
+
+      {hosts.map((host, idx) => {
+        const ports = (host.ports || []).filter(p =>
+          !q || String(p.port).includes(q) || (p.service || '').toLowerCase().includes(q) ||
+          (p.product || '').toLowerCase().includes(q)
+        )
+        return (
+          <div key={idx} className="card p-4 space-y-3">
+            <div className="flex items-center gap-3">
+              <Cpu className="w-4 h-4 text-cyber-accent" />
+              <span className="font-mono text-sm font-semibold text-slate-200">{host.ip}</span>
+              {host.hostname && <span className="text-xs text-slate-500">({host.hostname})</span>}
+              <span className="text-xs text-slate-500 ml-auto">{ports.length} porta{ports.length !== 1 ? 's' : ''}</span>
+            </div>
+            {ports.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-slate-500 border-b border-cyber-border">
+                      <th className="pb-1.5 pr-4 font-medium">Porta</th>
+                      <th className="pb-1.5 pr-4 font-medium">Protocolo</th>
+                      <th className="pb-1.5 pr-4 font-medium">Estado</th>
+                      <th className="pb-1.5 pr-4 font-medium">Serviço</th>
+                      <th className="pb-1.5 pr-4 font-medium">Produto / Versão</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cyber-border/20">
+                    {ports.map((p, pi) => (
+                      <tr key={pi} className="hover:bg-cyber-card/30 transition-colors">
+                        <td className="py-1.5 pr-4 font-mono text-cyber-accent font-semibold">{p.port}</td>
+                        <td className="py-1.5 pr-4 text-slate-500">{p.protocol}</td>
+                        <td className={`py-1.5 pr-4 font-medium ${PORT_STATE_COLORS[p.state] || 'text-slate-400'}`}>{p.state}</td>
+                        <td className="py-1.5 pr-4 text-slate-300">{p.service || '—'}</td>
+                        <td className="py-1.5 pr-4 text-slate-400">
+                          {[p.product, p.version].filter(Boolean).join(' ') || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600">Nenhuma porta corresponde ao filtro.</p>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── Shared helpers ────────────────────────────────────────────────────────────
 function LoadingState() {
   return (
@@ -971,6 +1075,7 @@ export default function JobReport({ target, onBack }) {
         {activeTab === 'vulns' && <VulnsTab target={target} />}
         {activeTab === 'screenshots' && <ScreenshotsTab target={target} />}
         {activeTab === 'commands' && <CommandsTab job={job} />}
+        {activeTab === 'ports' && <PortsTab target={target} />}
         {activeTab === 'cloud' && <CloudAssetsTab target={target} />}
         {activeTab === 'diff' && <DiffTab target={target} />}
       </div>

@@ -63,6 +63,20 @@ export const RECON_GROUPS = [
     ]
   },
   {
+    id: 'param-discovery',
+    title: 'Parameter Discovery',
+    items: [
+      { name: 'arjun GET', desc: 'Descoberta de parâmetros GET', cmd: 'arjun -u {{url}} -m GET -o {{output}}/arjun-get.json' },
+      { name: 'arjun POST', desc: 'Descoberta de parâmetros POST', cmd: 'arjun -u {{url}} -m POST -o {{output}}/arjun-post.json' },
+      { name: 'arjun JSON', desc: 'Parâmetros em corpo JSON', cmd: 'arjun -u {{url}} -m JSON -o {{output}}/arjun-json.json' },
+      { name: 'arjun multithread', desc: 'Arjun com mais threads e wordlist customizada', cmd: 'arjun -u {{url}} -w /usr/share/seclists/Discovery/Web-Content/burp-parameter-names.txt -t 10 -o {{output}}/arjun-custom.json' },
+      { name: 'x8 (Rust)', desc: 'Alternativa rápida ao Arjun em Rust', cmd: 'x8 -u "{{url}}/?%s" -w /usr/share/seclists/Discovery/Web-Content/burp-parameter-names.txt -o {{output}}/x8.txt' },
+      { name: 'paramspider crawl', desc: 'Extrair parâmetros do Wayback Machine', cmd: 'paramspider -d {{domain}} -l high -o {{output}}/paramspider.txt' },
+      { name: 'gau + grep params', desc: 'Extrair parâmetros únicos de URLs arquivadas', cmd: 'gau {{domain}} | grep "?" | sed "s/=.*/=/" | sort -u > {{output}}/gau-params.txt' },
+      { name: 'waybackurls', desc: 'URLs com parâmetros do Wayback', cmd: 'waybackurls {{domain}} | grep "?" | sort -u > {{output}}/wb-params.txt' },
+    ]
+  },
+  {
     id: 'crawling',
     title: 'Crawling & URL Extraction',
     items: [

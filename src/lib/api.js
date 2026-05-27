@@ -526,6 +526,28 @@ async function getCloudAssets(target) {
   return request('GET', `/api/reports/${encodeURIComponent(target)}/cloud-assets`);
 }
 
+async function getOllamaModels() {
+  return request('GET', '/api/ai/models');
+}
+
+async function getNmapPorts(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/nmap-ports`);
+}
+
+async function graphqlIntrospect(url, authHeader = '', extraHeaders = {}) {
+  return request('POST', '/api/tools/graphql-introspect', { url, auth_header: authHeader, headers: extraHeaders });
+}
+
+async function exportAuditLog(format = 'json') {
+  const base = getBaseUrl();
+  const token = getToken();
+  const res = await fetch(`${base}/api/audit/export?format=${format}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
 async function sysreptorImportPull(project_id) {
   return request('POST', '/api/sysreptor/import/pull', { project_id });
 }
@@ -653,4 +675,8 @@ export const api = {
   getJsSecrets,
   getCloudAssets,
   createGithubIssue,
+  getOllamaModels,
+  getNmapPorts,
+  graphqlIntrospect,
+  exportAuditLog,
 };

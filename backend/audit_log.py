@@ -151,3 +151,38 @@ async def get_audit_log(
 @audit_router.get("/verify")
 async def verify_audit_chain(_: UserInDB = Depends(require_admin)) -> dict:
     return verify_chain()
+
+
+@audit_router.get("/export")
+async def export_audit_log(
+    fmt: str = Query("json", alias="format"),
+    _: UserInDB = Depends(require_admin),
+):
+    """Export the full audit log as JSON or CSV (chronological order)."""
+    import csv
+    import io
+    from fastapi.responses import Response
+
+    entries = list(reversed(read_audit_log(limit=10_000, offset=0)))
+
+    if fmt == "csv":
+        out = io.StringIO()
+        fields = ["ts", "action", "actor", "target", "ip", "hash"]
+        writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(entries)
+        return Response(
+            content=out.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="audit_log.csv"'},
+        )
+
+    content = json.dumps(
+        {"exported_at": datetime.now(timezone.utc).isoformat(), "total": len(entries), "entries": entries},
+        indent=2,
+    )
+    return Response(
+        content=content,
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="audit_log.json"'},
+    )

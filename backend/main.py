@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import aiofiles
+import aiohttp
 from fastapi import (
     APIRouter,
     Depends,
@@ -583,6 +584,129 @@ async def report_cloud_assets(
         return {"assets": data, "count": len(data)}
     except Exception:
         return {"assets": [], "count": 0}
+
+
+@reports_router.get("/{target}/nmap-ports")
+async def report_nmap_ports(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    """Parse nmap XML and return structured host/port data with service fingerprints."""
+    import xml.etree.ElementTree as ET
+
+    tdir = _assert_target(target)
+    xml_path = os.path.join(tdir, "nmap", "scan.xml")
+    if not os.path.exists(xml_path):
+        return {"hosts": [], "total_ports": 0}
+    try:
+        tree = ET.parse(xml_path)
+        root = tree.getroot()
+        hosts = []
+        total_ports = 0
+        for host_el in root.findall("host"):
+            state_el = host_el.find("status")
+            if state_el is None or state_el.get("state") != "up":
+                continue
+            addr_el = host_el.find("address[@addrtype='ipv4']")
+            if addr_el is None:
+                addr_el = host_el.find("address")
+            ip = addr_el.get("addr", "") if addr_el is not None else ""
+            hn_el = host_el.find("hostnames/hostname")
+            hostname = hn_el.get("name", "") if hn_el is not None else ""
+            ports = []
+            ports_el = host_el.find("ports")
+            if ports_el is not None:
+                for port_el in ports_el.findall("port"):
+                    st = port_el.find("state")
+                    if st is None or st.get("state") != "open":
+                        continue
+                    svc = port_el.find("service")
+                    service   = svc.get("name", "")     if svc is not None else ""
+                    product   = svc.get("product", "")  if svc is not None else ""
+                    version   = svc.get("version", "")  if svc is not None else ""
+                    extrainfo = svc.get("extrainfo", "") if svc is not None else ""
+                    ports.append({
+                        "port": int(port_el.get("portid", 0)),
+                        "protocol": port_el.get("protocol", "tcp"),
+                        "service": service,
+                        "product": product,
+                        "version": version,
+                        "extrainfo": extrainfo,
+                        "banner": f"{product} {version} {extrainfo}".strip(),
+                    })
+                    total_ports += 1
+            hosts.append({"ip": ip, "hostname": hostname, "ports": ports})
+        return {"hosts": hosts, "total_ports": total_ports}
+    except Exception as exc:
+        raise HTTPException(500, detail="Failed to parse nmap XML")
+
+
+GRAPHQL_INTROSPECTION_QUERY = """
+query IntrospectionQuery {
+  __schema {
+    queryType { name }
+    mutationType { name }
+    subscriptionType { name }
+    types {
+      kind name description
+      fields(includeDeprecated: true) {
+        name description
+        args { name description type { kind name ofType { kind name } } defaultValue }
+        type { kind name ofType { kind name ofType { kind name } } }
+        isDeprecated deprecationReason
+      }
+      inputFields { name description type { kind name ofType { kind name } } defaultValue }
+      interfaces { kind name }
+      enumValues(includeDeprecated: true) { name description isDeprecated }
+      possibleTypes { kind name }
+    }
+  }
+}
+"""
+
+
+class GraphQLRequest(BaseModel):
+    url: str
+    headers: dict = {}
+    auth_header: str = ""
+
+
+@app.post("/api/tools/graphql-introspect")
+async def graphql_introspect(
+    req: GraphQLRequest, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    """Send a GraphQL introspection query and return the schema."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse(req.url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, detail="Only http/https URLs allowed")
+    try:
+        ip_str = socket.gethostbyname(parsed.hostname or "")
+        addr = ipaddress.ip_address(ip_str)
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+            raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
+    headers = {"Content-Type": "application/json"}
+    if req.auth_header.strip():
+        headers["Authorization"] = req.auth_header.strip()
+    headers.update({k: v for k, v in req.headers.items() if k.lower() not in ("content-type",)})
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                req.url, json={"query": GRAPHQL_INTROSPECTION_QUERY}, headers=headers
+            ) as resp:
+                body = await resp.json(content_type=None)
+                return {"status": resp.status, "data": body, "url": req.url}
+    except Exception as exc:
+        raise HTTPException(502, detail=f"GraphQL request failed: {str(exc)[:200]}")
 
 
 @reports_router.get("/{target}/commands")

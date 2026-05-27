@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { BarChart2, Shield, Clock, TrendingUp, FolderOpen, AlertTriangle, Hourglass, CheckCircle2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { BarChart2, Shield, Clock, TrendingUp, FolderOpen, AlertTriangle, Hourglass, CheckCircle2, GitCompare } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 
@@ -69,6 +69,8 @@ function computeMTTR(findings) {
 export default function ExecutiveDashboard({ activeProject = 'all' }) {
   const [findings] = useLocalStorage('pa::findings', [])
   const [projects] = useLocalStorage('pa::projects', [])
+  const [compareA, setCompareA] = useState('')
+  const [compareB, setCompareB] = useState('')
 
   const filtered = useMemo(() =>
     activeProject === 'all' ? findings : findings.filter(f => f.project_id === activeProject),
@@ -146,6 +148,20 @@ export default function ExecutiveDashboard({ activeProject = 'all' }) {
     return filtered.filter(f => ['open', 'triaging', 'confirmed'].includes(f.status))
       .reduce((acc, f) => acc + (weights[f.severity] || 0), 0)
   }, [filtered])
+
+  function projectMetrics(pid) {
+    const fs = pid === 'all' ? findings : findings.filter(f => f.project_id === pid)
+    const weights = { critical: 10, high: 5, medium: 2, low: 1, info: 0 }
+    return {
+      total: fs.length,
+      critical: fs.filter(f => f.severity === 'critical').length,
+      high: fs.filter(f => f.severity === 'high').length,
+      open: fs.filter(f => ['open', 'triaging', 'confirmed', 'reported'].includes(f.status)).length,
+      resolved: fs.filter(f => f.status === 'resolved').length,
+      risk: fs.filter(f => ['open', 'triaging', 'confirmed'].includes(f.status))
+               .reduce((acc, f) => acc + (weights[f.severity] || 0), 0),
+    }
+  }
 
   const SLA_DAYS = { critical: 7, high: 30, medium: 90 }
 
@@ -321,6 +337,70 @@ export default function ExecutiveDashboard({ activeProject = 'all' }) {
               )}
             </div>
           </div>
+
+          {/* Project comparison */}
+          {projects.length >= 2 && (
+            <div className="card p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <GitCompare className="w-4 h-4 text-cyber-accent" /> Comparar Projetos
+              </h3>
+              <div className="flex items-center gap-3">
+                {[{ val: compareA, set: setCompareA, label: 'Projeto A' }, { val: compareB, set: setCompareB, label: 'Projeto B' }].map(({ val, set, label }) => (
+                  <div key={label} className="flex-1">
+                    <label className="text-xs text-slate-400 block mb-1">{label}</label>
+                    <select className="input w-full text-sm" value={val} onChange={e => set(e.target.value)}>
+                      <option value="">Selecionar…</option>
+                      {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+              {compareA && compareB && compareA !== compareB && (() => {
+                const a = projectMetrics(compareA)
+                const b = projectMetrics(compareB)
+                const pa = projects.find(p => p.id === compareA)
+                const pb = projects.find(p => p.id === compareB)
+                const rows = [
+                  { label: 'Total Findings', a: a.total, b: b.total },
+                  { label: 'Critical', a: a.critical, b: b.critical },
+                  { label: 'High', a: a.high, b: b.high },
+                  { label: 'Open', a: a.open, b: b.open },
+                  { label: 'Resolved', a: a.resolved, b: b.resolved },
+                  { label: 'Risk Score', a: a.risk, b: b.risk },
+                ]
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-left text-slate-500 border-b border-cyber-border">
+                          <th className="pb-2 font-medium">Métrica</th>
+                          <th className="pb-2 font-medium text-cyber-accent">{pa?.name}</th>
+                          <th className="pb-2 font-medium text-purple-400">{pb?.name}</th>
+                          <th className="pb-2 font-medium text-slate-500">Δ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-cyber-border/20">
+                        {rows.map(({ label, a: av, b: bv }) => {
+                          const delta = av - bv
+                          const dcls = delta > 0 ? 'text-red-400' : delta < 0 ? 'text-green-400' : 'text-slate-500'
+                          return (
+                            <tr key={label}>
+                              <td className="py-1.5 text-slate-400">{label}</td>
+                              <td className="py-1.5 font-mono text-cyber-accent">{av}</td>
+                              <td className="py-1.5 font-mono text-purple-300">{bv}</td>
+                              <td className={`py-1.5 font-mono font-semibold ${dcls}`}>
+                                {delta > 0 ? '+' : ''}{delta}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              })()}
+            </div>
+          )}
 
           {/* Per-project breakdown */}
           {projectDist.length > 0 && (

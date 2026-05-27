@@ -133,6 +133,7 @@ function SettingsPanel({ onClose, onSaved }) {
   const [deepseekKey, setDsKey]     = useState('')
   const [ollamaUrl, setOllamaUrl]   = useState('http://localhost:11434')
   const [showKeys, setShowKeys]     = useState({ anthropic: false, openai: false, deepseek: false })
+  const [ollamaModels, setOllamaModels] = useState([])
 
   const loadCfg = () => {
     api.getAiConfig()
@@ -147,6 +148,14 @@ function SettingsPanel({ onClose, onSaved }) {
   }
 
   useEffect(() => { loadCfg() }, [])
+
+  useEffect(() => {
+    if (provider === 'ollama') {
+      api.getOllamaModels()
+        .then(data => { if (data.models?.length) setOllamaModels(data.models) })
+        .catch(() => {})
+    }
+  }, [provider, ollamaUrl])
 
   const currentProvider = PROVIDERS.find(p => p.id === provider) || PROVIDERS[0]
 
@@ -281,21 +290,39 @@ function SettingsPanel({ onClose, onSaved }) {
       {/* Model selector */}
       <div>
         <label className="label text-xs">Modelo</label>
-        <select
-          className="input w-full text-sm mt-1"
-          value={model}
-          onChange={e => setModel(e.target.value)}
-        >
-          {currentProvider.models.map(m => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </select>
+        {provider === 'ollama' && ollamaModels.length > 0 ? (
+          <select
+            className="input w-full text-sm mt-1"
+            value={model}
+            onChange={e => setModel(e.target.value)}
+          >
+            {ollamaModels.map(m => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+        ) : (
+          <select
+            className="input w-full text-sm mt-1"
+            value={model}
+            onChange={e => setModel(e.target.value)}
+          >
+            {currentProvider.models.map(m => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+        )}
         <input
           className="input w-full text-sm mt-1 font-mono"
           value={model}
           onChange={e => setModel(e.target.value)}
-          placeholder="Ou insira um modelo customizado..."
+          placeholder={provider === 'ollama' ? 'Ou insira: mistral, codellama, llama3...' : 'Ou insira um modelo customizado...'}
         />
+        {provider === 'ollama' && ollamaModels.length > 0 && (
+          <p className="text-[10px] text-green-400 mt-1">{ollamaModels.length} modelo{ollamaModels.length !== 1 ? 's' : ''} local detectado{ollamaModels.length !== 1 ? 's' : ''}</p>
+        )}
+        {provider === 'ollama' && ollamaModels.length === 0 && (
+          <p className="text-[10px] text-slate-600 mt-1">Ollama não detectado — usando lista padrão. Execute <code className="text-cyber-accent/80">ollama serve</code> para auto-detectar.</p>
+        )}
       </div>
 
       {/* API Keys (hidden for ollama) */}

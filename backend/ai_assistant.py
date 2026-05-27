@@ -192,6 +192,24 @@ class AIConfigUpdate(BaseModel):
 ai_router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 
+@ai_router.get("/models")
+async def list_ollama_models(_: UserInDB = Depends(get_current_user)) -> dict:
+    """Return available local Ollama models by querying the Ollama API."""
+    cfg = _load_config()
+    ollama_url = cfg.get("ollama_url", "http://localhost:11434")
+    try:
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(f"{ollama_url.rstrip('/')}/api/tags") as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    models = [m["name"] for m in data.get("models", [])]
+                    return {"models": models, "available": True}
+    except Exception:
+        pass
+    return {"models": [], "available": False}
+
+
 @ai_router.get("/status")
 async def ai_status(_: UserInDB = Depends(get_current_user)) -> dict:
     cfg = _load_config()
