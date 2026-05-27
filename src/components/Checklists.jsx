@@ -5,22 +5,22 @@ import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { CHECKLISTS, CHECKLIST_DOMAINS } from '../data/checklists.js'
 
 const DOMAIN_COLORS = {
-  web:      'bg-red-400/10 text-red-400 border-red-400/20',
-  api:      'bg-orange-400/10 text-orange-400 border-orange-400/20',
+  web:      'bg-cyan-400/10 text-cyan-400 border-cyan-400/20',
+  api:      'bg-purple-400/10 text-purple-400 border-purple-400/20',
   mobile:   'bg-emerald-400/10 text-emerald-400 border-emerald-400/20',
   network:  'bg-blue-400/10 text-blue-400 border-blue-400/20',
-  infra:    'bg-amber-400/10 text-amber-400 border-amber-400/20',
+  infra:    'bg-orange-400/10 text-orange-400 border-orange-400/20',
   hardware: 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20',
   llm:      'bg-pink-400/10 text-pink-400 border-pink-400/20',
   cloud:    'bg-sky-400/10 text-sky-400 border-sky-400/20',
 }
 
 const DOMAIN_FILTER_COLORS = {
-  web:      'bg-red-400/20 text-red-400 border-red-400/30',
-  api:      'bg-orange-400/20 text-orange-400 border-orange-400/30',
+  web:      'bg-cyan-400/20 text-cyan-400 border-cyan-400/30',
+  api:      'bg-purple-400/20 text-purple-400 border-purple-400/30',
   mobile:   'bg-emerald-400/20 text-emerald-400 border-emerald-400/30',
   network:  'bg-blue-400/20 text-blue-400 border-blue-400/30',
-  infra:    'bg-amber-400/20 text-amber-400 border-amber-400/30',
+  infra:    'bg-orange-400/20 text-orange-400 border-orange-400/30',
   hardware: 'bg-yellow-400/20 text-yellow-400 border-yellow-400/30',
   llm:      'bg-pink-400/20 text-pink-400 border-pink-400/30',
   cloud:    'bg-sky-400/20 text-sky-400 border-sky-400/30',

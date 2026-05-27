@@ -14,20 +14,20 @@ html, body, #root {
 body {
   margin: 0;
   background:
-    radial-gradient(at 15% 0%,  rgba(239, 68, 68, 0.07) 0px, transparent 55%),
-    radial-gradient(at 85% 10%, rgba(239, 68, 68, 0.04) 0px, transparent 50%),
-    #0d0d0d;
+    radial-gradient(at 20% 0%, rgba(34, 211, 238, 0.08) 0px, transparent 50%),
+    radial-gradient(at 80% 0%, rgba(168, 85, 247, 0.06) 0px, transparent 50%),
+    #0a0e14;
   min-height: 100vh;
 }
 
 /* Scrollbar */
-::-webkit-scrollbar       { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: #0d0d0d; }
-::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 6px; }
-::-webkit-scrollbar-thumb:hover { background: #ef4444; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #0a0e14; }
+::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #334155; }
 
 /* Selection */
-::selection { background: rgba(239, 68, 68, 0.3); color: #ffffff; }
+::selection { background: rgba(34, 211, 238, 0.3); color: #ffffff; }
 
 @layer components {
   .card {
@@ -37,19 +37,19 @@ body {
     @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-cyber-accent/40 disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
-    @apply btn bg-cyber-accent text-white hover:bg-red-400;
+    @apply btn bg-cyber-accent text-cyber-bg hover:bg-cyan-400;
   }
   .btn-secondary {
-    @apply btn bg-cyber-border text-slate-100 hover:bg-zinc-700;
+    @apply btn bg-cyber-border text-slate-100 hover:bg-slate-700;
   }
   .btn-ghost {
     @apply btn bg-transparent text-slate-300 hover:bg-cyber-border;
   }
   .btn-danger {
-    @apply btn bg-red-700 text-white hover:bg-red-600;
+    @apply btn bg-red-600 text-white hover:bg-red-500;
   }
   .input {
-    @apply w-full bg-cyber-panel border border-cyber-border rounded-md px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyber-accent/40 focus:border-cyber-accent/50;
+    @apply w-full bg-cyber-panel border border-cyber-border rounded-md px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyber-accent/40 focus:border-cyber-accent/40;
   }
   .label {
     @apply text-xs font-medium uppercase tracking-wider text-slate-400 mb-1 block;
@@ -72,6 +72,6 @@ body {
 .severity-high     { @apply bg-orange-700/20 text-orange-400 border border-orange-700/40; }
 .severity-medium   { @apply bg-yellow-700/20 text-yellow-300 border border-yellow-700/40; }
 .severity-low      { @apply bg-blue-700/20 text-blue-300 border border-blue-700/40; }
-.severity-info     { @apply bg-zinc-700/30 text-zinc-300 border border-zinc-600/40; }
+.severity-info     { @apply bg-slate-700/30 text-slate-300 border border-slate-600/40; }
 
 .fade-in { animation: fade-in 0.2s ease-out; }

@@ -58,9 +58,9 @@ export const SEVERITY = {
 
 export const STATUS = {
   open:        { label: 'Open',        color: 'bg-blue-700/30 text-blue-300 border-blue-700/40' },
-  triaging:    { label: 'Triaging',    color: 'bg-amber-700/30 text-amber-300 border-amber-700/40' },
+  triaging:    { label: 'Triaging',    color: 'bg-purple-700/30 text-purple-300 border-purple-700/40' },
   confirmed:   { label: 'Confirmed',   color: 'bg-orange-700/30 text-orange-300 border-orange-700/40' },
-  reported:    { label: 'Reported',    color: 'bg-red-700/30 text-red-300 border-red-700/40' },
+  reported:    { label: 'Reported',    color: 'bg-cyan-700/30 text-cyan-300 border-cyan-700/40' },
   resolved:    { label: 'Resolved',    color: 'bg-green-700/30 text-green-300 border-green-700/40' },
   duplicate:   { label: 'Duplicate',   color: 'bg-slate-700/30 text-slate-300 border-slate-600/40' },
   ni:          { label: 'N/A',         color: 'bg-slate-700/30 text-slate-300 border-slate-600/40' }

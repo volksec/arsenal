@@ -6,16 +6,16 @@ import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { uid, formatDate } from '../lib/utils.js'
 
 const COLORS = [
-  'bg-red-500',     'bg-orange-500', 'bg-amber-500',
-  'bg-green-500',   'bg-blue-500',   'bg-sky-500',
-  'bg-pink-500',    'bg-rose-600',   'bg-slate-500',
+  'bg-cyan-500',    'bg-blue-500',  'bg-purple-500',
+  'bg-green-500',   'bg-yellow-500', 'bg-orange-500',
+  'bg-red-500',     'bg-pink-500',  'bg-slate-500',
 ]
 
 const TEMPLATES = [
   {
     id: 'web',
     label: 'Web App Pentest',
-    color: 'bg-red-500',
+    color: 'bg-cyan-500',
     description: 'Pentest de aplicação web — OWASP Top 10, lógica de negócio, autenticação e autorização.',
     scope_hint: 'ex: *.target.com, app.target.com',
   },
@@ -29,7 +29,7 @@ const TEMPLATES = [
   {
     id: 'mobile',
     label: 'Mobile App',
-    color: 'bg-pink-500',
+    color: 'bg-purple-500',
     description: 'Análise de aplicativo móvel (Android/iOS) — OWASP MASVS, armazenamento local, comunicação.',
     scope_hint: 'ex: com.company.app, bundle iOS',
   },
@@ -49,7 +49,7 @@ const TEMPLATES = [
   },
 ]
 
-const emptyForm = { id: '', name: '', description: '', color: 'bg-red-500', createdAt: '', updatedAt: '' }
+const emptyForm = { id: '', name: '', description: '', color: 'bg-cyan-500', createdAt: '', updatedAt: '' }
 
 async function exportProjectZip(project, findings) {
   const zip = new JSZip()
