@@ -154,27 +154,6 @@ docker compose up -d   # http://localhost:5000
 
 ---
 
-### ✅ v2.1 — Security Hardening (SAST Round 2)
-
-Auditoria SAST completa com 12 vulnerabilidades corrigidas:
-
-| # | Severidade | Descrição | Arquivo |
-|---|-----------|-----------|---------|
-| 1 | CRITICAL | **Command injection** — `nmap_flags` do usuário não era sanitizado antes de passar para subprocess; substituído por allowlist estrita de flags + validação regex de port spec | `pipeline.py` |
-| 2 | CRITICAL | **SSRF + SSL desabilitado** — monitor buscava URLs arbitrárias com `ssl=False`; adicionado bloqueio de IPs privados/loopback/link-local e forçado `ssl=True` | `monitor.py` |
-| 3 | CRITICAL | **Path traversal bypass** — comparação de string com `startswith()` podia ser burlada por nomes como `/data/wordlists-evil`; trocado por `Path.relative_to()` | `main.py` |
-| 4 | HIGH | **Target whitelist** — validação bloqueava `..`, `/`, `\` mas permitia chars especiais de shell (`@`, `:`, `*`); substituído por regex `^[a-zA-Z0-9.\-]{1,253}$` | `main.py` |
-| 5 | HIGH | **Brute-force no login** — sem rate limiting; adicionado contador por IP (10 tentativas / 15 min, retorna 429) | `auth.py` |
-| 6 | HIGH | **Senha mínima** — `create_user` aceitava qualquer string; adicionado mínimo de 8 caracteres | `auth.py` |
-| 7 | HIGH | **Zip bomb** — ZIP importado do SysReptor sem limite de descompressão; adicionada verificação de 200 MB total / 50 MB por entry antes de extrair | `sysreptor.py` |
-| 8 | HIGH | **CORS wildcard** — `allow_methods=["*"]` e `allow_headers=["*"]`; restringido a métodos e headers explícitos | `main.py` |
-| 9 | HIGH | **Status endpoints sem auth** — `/api/ocr/status` e `/api/pdf/status` expunham versões de biblioteca sem autenticação; adicionado `Depends(get_current_user)` | `ocr_service.py`, `pdf_export.py` |
-| 10 | MEDIUM | **Info leakage em erros** — respostas brutas de APIs externas (Notion, Jira, Slack, SysReptor) retornadas ao cliente; erros logados server-side, cliente recebe mensagem genérica | `integrations.py`, `sysreptor.py` |
-| 11 | MEDIUM | **Info leakage em wordlist** — stack trace exposto em erro 500; substituído por mensagem genérica + log interno | `main.py` |
-| 12 | LOW | **SSRF em monitor** — mesmo validando hostname, DNS pode resolver para IP privado em runtime; adicionado aviso de limitação na documentação | `monitor.py` |
-
----
-
 ### ✅ v3.0 — Concluído
 
 #### 🔐 Autenticação & Controle de Acesso
