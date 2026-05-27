@@ -179,6 +179,15 @@ export default function App() {
     }
   }
 
+  // ── Sidebar section label ────────────────────────────────────────────────
+  function SidebarLabel({ children }) {
+    return (
+      <div className="text-[9px] uppercase tracking-widest text-slate-600 font-medium px-1 pb-1.5 pt-0.5 select-none">
+        {children}
+      </div>
+    )
+  }
+
   // ── Nav item renderer ────────────────────────────────────────────────────
   function NavBtn({ item, accent = false }) {
     const Icon = item.icon
@@ -188,16 +197,17 @@ export default function App() {
         key={item.id}
         onClick={() => setView(item.id)}
         className={
-          'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ' +
+          'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs transition-all ' +
           (active
             ? (accent
-              ? 'bg-cyber-accent2/10 text-cyber-accent2 border border-cyber-accent2/30 shadow-inner'
-              : 'bg-cyber-accent/10 text-cyber-accent border border-cyber-accent/30 shadow-inner')
-            : 'text-slate-400 hover:bg-cyber-card hover:text-slate-200 border border-transparent')
+              ? 'bg-cyber-accent2/10 text-cyber-accent2 border border-cyber-accent2/25 font-semibold'
+              : 'bg-cyber-accent/10 text-cyber-accent border border-cyber-accent/25 font-semibold')
+            : 'text-slate-400 hover:bg-white/5 hover:text-slate-200 border border-transparent font-medium')
         }
       >
-        <Icon size={16} />
-        <span className="font-medium">{item.label}</span>
+        <Icon size={14} className="shrink-0" />
+        <span>{item.label}</span>
+        {active && <div className={`ml-auto w-1 h-1 rounded-full shrink-0 ${accent ? 'bg-cyber-accent2' : 'bg-cyber-accent'}`} />}
       </button>
     )
   }
@@ -206,112 +216,127 @@ export default function App() {
   return (
     <div className="flex h-screen overflow-hidden">
       {/* ── Sidebar ── */}
-      <aside className="w-64 shrink-0 bg-cyber-panel border-r border-cyber-border flex flex-col">
-        {/* Logo */}
-        <div className="px-5 py-5 border-b border-cyber-border">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyber-accent to-cyber-accent2 flex items-center justify-center shadow-lg">
-              <ShieldCheck size={20} className="text-cyber-bg" />
+      <aside className="w-60 shrink-0 bg-cyber-panel border-r border-cyber-border flex flex-col">
+
+        {/* ── Logo (sticky top) ── */}
+        <div className="px-4 py-4 border-b border-cyber-border shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyber-accent to-cyber-accent2 flex items-center justify-center shadow-lg shrink-0">
+              <ShieldCheck size={17} className="text-cyber-bg" />
             </div>
-            <div>
-              <div className="font-semibold text-slate-100 tracking-tight">PentestArsenal</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">v3.0 · by VolkSec for Hackers</div>
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-100 tracking-tight leading-tight">PentestArsenal</div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-500 leading-tight">v3.0 · VolkSec</div>
             </div>
           </div>
         </div>
 
-        {/* Active project indicator */}
+        {/* ── Active project strip (sticky top, conditional) ── */}
         {projects.length > 0 && (
-          <div className="px-3 py-2 border-b border-cyber-border bg-cyber-bg/30">
-            <div className="text-[10px] uppercase tracking-widest text-slate-600 mb-1">Projeto ativo</div>
-            <button
-              onClick={() => setView('projects')}
-              className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-cyber-accent transition-colors w-full text-left"
-            >
-              <div className={`w-2 h-2 rounded-full shrink-0 ${
+          <button
+            onClick={() => setView('projects')}
+            className="px-4 py-2 border-b border-cyber-border/60 bg-cyber-bg/20 hover:bg-cyber-bg/40 transition-colors shrink-0 text-left group"
+          >
+            <div className="text-[9px] uppercase tracking-widest text-slate-600 mb-0.5">Projeto ativo</div>
+            <div className="flex items-center gap-1.5">
+              <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 activeProject === 'all' ? 'bg-slate-500' :
                 (projects.find(p => p.id === activeProject)?.color || 'bg-slate-500')
               }`} />
-              <span className="truncate">
-                {activeProject === 'all' ? 'Todos' : (projects.find(p => p.id === activeProject)?.name || 'Desconhecido')}
+              <span className="text-xs text-slate-300 group-hover:text-cyber-accent transition-colors truncate">
+                {activeProject === 'all' ? 'Todos os projetos' : (projects.find(p => p.id === activeProject)?.name || 'Desconhecido')}
               </span>
-            </button>
-          </div>
+              <ChevronRight size={11} className="shrink-0 ml-auto text-slate-600 group-hover:text-cyber-accent transition-colors" />
+            </div>
+          </button>
         )}
 
-        {/* Navigation */}
-        <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
-          {/* Offline modules */}
-          <div className="text-[10px] uppercase tracking-widest text-slate-600 px-2 pb-1.5 pt-1">Local</div>
-          {NAV_OFFLINE.map((item) => <NavBtn key={item.id} item={item} />)}
+        {/* ── Single scrollable body (nav + dados locais) ── */}
+        <div className="relative flex-1 min-h-0">
+          <div className="h-full overflow-y-auto overscroll-contain scroll-smooth">
 
-          {/* Backend modules */}
-          <div className="pt-3 pb-1.5">
-            <div className="flex items-center gap-1.5 px-2">
-              <div className={`w-1.5 h-1.5 rounded-full ${
-                backendChecking ? 'bg-yellow-500 animate-pulse' :
-                backendOnline   ? 'bg-green-500' : 'bg-slate-600'
-              }`} />
-              <div className="text-[10px] uppercase tracking-widest text-slate-600">Backend</div>
-              {backendOnline && backendUser && (
-                <span className="ml-auto text-[10px] text-slate-500 truncate max-w-[80px]">{backendUser.username}</span>
+            {/* Local section */}
+            <div className="px-3 pt-3 pb-1">
+              <SidebarLabel>Local</SidebarLabel>
+              <div className="space-y-0.5">
+                {NAV_OFFLINE.map((item) => <NavBtn key={item.id} item={item} />)}
+              </div>
+            </div>
+
+            {/* Backend section */}
+            <div className="px-3 pt-3 pb-2">
+              <div className="flex items-center gap-1.5 mb-2 px-1">
+                <div className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                  backendChecking ? 'bg-yellow-500 animate-pulse' :
+                  backendOnline   ? 'bg-green-400' : 'bg-slate-600'
+                }`} />
+                <span className="text-[9px] uppercase tracking-widest text-slate-500 font-medium">Backend</span>
+                {backendOnline && backendUser && (
+                  <span className="ml-auto text-[9px] text-slate-600 truncate max-w-[70px]">{backendUser.username}</span>
+                )}
+              </div>
+
+              {backendOnline && backendUser ? (
+                <div className="space-y-0.5">
+                  {NAV_BACKEND
+                    .filter(item => !item.adminOnly || backendUser.role === 'admin')
+                    .map((item) => <NavBtn key={item.id} item={item} accent />)}
+                </div>
+              ) : backendOnline && !backendUser ? (
+                <button
+                  onClick={() => setShowLogin(true)}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs text-cyber-accent2 border border-cyber-accent2/20 hover:bg-cyber-accent2/5 transition-colors"
+                >
+                  <User size={13} /> Login no Backend
+                </button>
+              ) : (
+                <div className="px-2.5 py-2.5 rounded-md border border-cyber-border bg-cyber-card/30 space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <WifiOff size={11} /> <span>Offline</span>
+                  </div>
+                  <p className="text-[10px] text-slate-600">Execute <code className="text-slate-500">backend/main.py</code></p>
+                  <button onClick={checkBackend} className="text-[10px] text-cyber-accent hover:underline">
+                    Tentar reconectar
+                  </button>
+                </div>
               )}
             </div>
+
+            {/* Dados locais — now inside the scroll, below nav */}
+            <div className="px-3 pt-3 pb-3 border-t border-cyber-border/60 mt-1 space-y-0.5">
+              <SidebarLabel>Dados locais</SidebarLabel>
+              <button onClick={handleExport} className="btn-ghost w-full text-xs justify-start gap-2">
+                <Download size={13} /> Exportar backup
+              </button>
+              <label className="btn-ghost w-full text-xs justify-start gap-2 cursor-pointer">
+                <Upload size={13} /> Importar backup
+                <input type="file" accept="application/json" className="hidden" onChange={handleImport} />
+              </label>
+              <button
+                onClick={() => setShowSync(true)}
+                className="btn-ghost w-full text-xs justify-start gap-2 text-cyber-accent/70 hover:text-cyber-accent hover:bg-cyber-accent/5"
+              >
+                <Cloud size={13} /> Sync — Supabase
+              </button>
+              <button onClick={handleClear} className="btn-ghost w-full text-xs justify-start gap-2 text-red-400/70 hover:text-red-400 hover:bg-red-500/10">
+                <Trash2 size={13} /> Limpar tudo
+              </button>
+              {backendUser && (
+                <button onClick={handleLogout} className="btn-ghost w-full text-xs justify-start gap-2 text-slate-500 hover:text-slate-200 mt-1">
+                  <LogOut size={13} /> Logout ({backendUser.username})
+                </button>
+              )}
+            </div>
+
           </div>
 
-          {backendOnline && backendUser ? (
-            NAV_BACKEND
-              .filter(item => !item.adminOnly || backendUser.role === 'admin')
-              .map((item) => <NavBtn key={item.id} item={item} accent />)
-          ) : backendOnline && !backendUser ? (
-            <button
-              onClick={() => setShowLogin(true)}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs text-cyber-accent2 border border-cyber-accent2/20 hover:bg-cyber-accent2/5 transition-colors"
-            >
-              <User size={14} /> Login no Backend
-            </button>
-          ) : (
-            <div className="px-2 py-2 rounded-md border border-cyber-border bg-cyber-card/30">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-                <WifiOff size={12} /> Offline
-              </div>
-              <p className="text-[10px] text-slate-600 mb-2">Execute <code className="text-slate-500">backend/main.py</code></p>
-              <button onClick={checkBackend} className="text-[10px] text-cyber-accent hover:underline">
-                Tentar reconectar
-              </button>
-            </div>
-          )}
-        </nav>
-
-        {/* Bottom section */}
-        <div className="px-3 py-3 border-t border-cyber-border space-y-1">
-          <div className="text-[10px] uppercase tracking-widest text-slate-600 px-2 mb-1.5">Dados locais</div>
-          <button onClick={handleExport} className="btn-ghost w-full text-xs justify-start">
-            <Download size={14} /> Exportar backup (JSON)
-          </button>
-          <label className="btn-ghost w-full text-xs justify-start cursor-pointer">
-            <Upload size={14} /> Importar backup
-            <input type="file" accept="application/json" className="hidden" onChange={handleImport} />
-          </label>
-          <button
-            onClick={() => setShowSync(true)}
-            className="btn-ghost w-full text-xs justify-start text-cyber-accent/70 hover:text-cyber-accent hover:bg-cyber-accent/5"
-          >
-            <Cloud size={14} /> Sync — Supabase
-          </button>
-          <button onClick={handleClear} className="btn-ghost w-full text-xs justify-start text-red-400/70 hover:text-red-400 hover:bg-red-500/10">
-            <Trash2 size={14} /> Limpar tudo
-          </button>
-
-          {backendUser && (
-            <button onClick={handleLogout} className="btn-ghost w-full text-xs justify-start text-slate-400 hover:text-slate-200">
-              <LogOut size={14} /> Logout ({backendUser.username})
-            </button>
-          )}
+          {/* Bottom scroll-fade indicator */}
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-cyber-panel to-transparent" />
         </div>
 
-        <div className="px-4 py-3 border-t border-cyber-border text-[10px] text-slate-600 flex items-center gap-1">
-          <Github size={12} />
+        {/* ── Footer (sticky bottom) ── */}
+        <div className="px-4 py-2.5 border-t border-cyber-border shrink-0 flex items-center gap-1.5 text-[9px] text-slate-600">
+          <Github size={11} />
           <span>For authorized testing only</span>
         </div>
       </aside>
