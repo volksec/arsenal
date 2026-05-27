@@ -1,4 +1,4 @@
-# PentestArsenal v3.0
+# PentestArsenal v4.0
 
 Workspace web profissional para **pentesters** e caçadores de **bug bounty**, construído em React + Vite + Tailwind. Funciona 100% no navegador (modo offline) com persistência em `localStorage` e, opcionalmente, com um backend Python para automação avançada.
 
@@ -221,12 +221,12 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 
 ---
 
-### 🔜 v4.0 — Próximas Features
+### ✅ v4.0 — Em Andamento
 
 #### 🤖 IA & Automação
+- [x] **Auto-import de findings de scan** — botão "Import to Findings" na aba Vulnerabilities do Job Report injeta achados do Nuclei diretamente no tracker de Findings, com deduplicação e vinculação ao projeto ativo
 - [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3.x via Ollama com seleção de modelo na UI
 - [ ] **AI-assisted payload mutation** — AI gera variações de payloads baseadas no contexto do alvo
-- [ ] **Auto-import de findings de scan** — pipeline injeta achados do Nuclei/Nikto direto nos Findings
 - [ ] **Análise de código-fonte** — AI revisa trechos de código colados e aponta vulnerabilidades
 
 #### 🔍 Recon & Discovery
@@ -236,9 +236,9 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 - [ ] **Technology detection** — detecção de stack (Wappalyzer-style) nos hosts descobertos
 
 #### 📊 Reporting & Compliance
-- [ ] **Templates de compliance** — ISO 27001, PCI-DSS, OWASP ASVS, NIST CSF
+- [x] **Templates de compliance** — ISO 27001:2022, PCI-DSS v4.0, OWASP ASVS 4.0 (L1/L2/L3) e NIST CSF 2.0 adicionados ao Report Templates
+- [x] **Métricas de remediação SLA** — Executive Dashboard agora exibe SLA breaches por severidade (Crítico >7d, Alto >30d, Médio >90d), idade média de findings abertos e lista de violações
 - [ ] **Comparativo de scans** — dashboard de evolução do risco entre assessments
-- [ ] **Métricas de remediação** — SLA tracking: tempo de abertura → validação → fechamento
 - [ ] **Report co-autoria** — múltiplos usuários editando o mesmo relatório em tempo real
 
 #### 🔐 Segurança & Multi-tenant

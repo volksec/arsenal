@@ -4,9 +4,11 @@ import {
   Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
   Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   Filter, SortAsc, SortDesc, Search, ExternalLink, GitCompare,
-  Plus, Minus, Sparkles, Cloud,
+  Plus, Minus, Sparkles, Cloud, FileInput,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { useLocalStorage } from '../hooks/useLocalStorage.js';
+import { uid } from '../lib/utils.js';
 
 const TABS = [
   { id: 'overview',     label: 'Overview',        icon: LayoutDashboard },
@@ -336,6 +338,9 @@ function VulnsTab({ target }) {
   const [sevFilter, setSevFilter] = useState('all');
   const [sortField, setSortField] = useState('severity');
   const [sortDir, setSortDir] = useState('asc');
+  const [storedFindings, setStoredFindings] = useLocalStorage('pa::findings', []);
+  const [activeProject] = useLocalStorage('pa::active_project', 'all');
+  const [importResult, setImportResult] = useState(null);
 
   useEffect(() => {
     setLoading(true);
@@ -348,6 +353,50 @@ function VulnsTab({ target }) {
   function toggleSort(field) {
     if (sortField === field) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     else { setSortField(field); setSortDir('asc'); }
+  }
+
+  function importToFindings() {
+    if (!data?.findings?.length) return;
+    const now = new Date().toISOString();
+    const existingKeys = new Set(storedFindings.map(f => `${f.title}__${f.url}`));
+    let added = 0, dupes = 0;
+    const newFindings = [];
+    for (const nf of data.findings) {
+      const key = `${nf.title || nf.name}__${nf.url || nf.host || ''}`;
+      if (existingKeys.has(key)) { dupes++; continue; }
+      existingKeys.add(key);
+      added++;
+      newFindings.push({
+        id: uid('find'),
+        title: nf.title || nf.name || 'Unnamed',
+        severity: (nf.severity || 'info').toLowerCase(),
+        status: 'open',
+        scope: 'web',
+        vuln_type: nf.template || 'Custom',
+        url: nf.url || nf.host || '',
+        description: nf.description || nf.info?.description || '',
+        steps_to_reproduce: [
+          `Template: ${nf.template || '—'}`,
+          `Host: ${nf.host || '—'}`,
+          `URL: ${nf.url || '—'}`,
+          nf.matcher_name ? `Matcher: ${nf.matcher_name}` : '',
+        ].filter(Boolean).join('\n'),
+        impact: '',
+        recommendation: '',
+        cwe: nf.info?.classification?.cwe_id ? [nf.info.classification.cwe_id] : [],
+        cve: nf.info?.classification?.cve_id ? [nf.info.classification.cve_id] : [],
+        cvss: nf.info?.classification?.cvss_score ?? null,
+        poc: [],
+        notes: `Importado do scan Auto Recon — alvo: ${target}`,
+        tags: [nf.template || ''].filter(Boolean),
+        createdAt: now,
+        updatedAt: now,
+        project_id: activeProject !== 'all' ? activeProject : null,
+      });
+    }
+    if (added > 0) setStoredFindings(prev => [...newFindings, ...prev]);
+    setImportResult({ added, dupes });
+    setTimeout(() => setImportResult(null), 4000);
   }
 
   const findings = useMemo(() => {
@@ -386,6 +435,21 @@ function VulnsTab({ target }) {
 
   return (
     <div className="space-y-3">
+      {importResult && (
+        <div className={`flex items-center gap-2 text-xs px-3 py-2 rounded-lg border ${
+          importResult.added > 0
+            ? 'bg-green-500/10 border-green-500/30 text-green-400'
+            : 'bg-slate-500/10 border-slate-500/30 text-slate-400'
+        }`}>
+          <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+          {importResult.added > 0
+            ? `${importResult.added} finding${importResult.added !== 1 ? 's' : ''} importado${importResult.added !== 1 ? 's' : ''} com sucesso`
+            : 'Nenhum novo finding'
+          }
+          {importResult.dupes > 0 && <span className="text-slate-500">· {importResult.dupes} duplicata{importResult.dupes !== 1 ? 's' : ''} ignorada{importResult.dupes !== 1 ? 's' : ''}</span>}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
@@ -407,6 +471,15 @@ function VulnsTab({ target }) {
           ))}
         </select>
         <span className="text-xs text-slate-500">{findings.length} findings</span>
+        <button
+          onClick={importToFindings}
+          disabled={!data?.findings?.length}
+          className="btn-secondary text-xs flex items-center gap-1.5 disabled:opacity-40"
+          title="Importar todos os findings do scan para o tracker de Findings"
+        >
+          <FileInput className="w-3.5 h-3.5" />
+          Import to Findings
+        </button>
       </div>
 
       <div className="overflow-x-auto">

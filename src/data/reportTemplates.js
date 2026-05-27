@@ -503,7 +503,423 @@ O endpoint \`{{endpoint}}\` é vulnerável a **{{vulnType}}** com interação ou
 
 *Report generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal) · SysReptor template*
 `
-  }
+  },
+
+  // ── Compliance Templates ──────────────────────────────────────────────────────
+
+  {
+    id: 'iso27001',
+    title: 'ISO/IEC 27001:2022 — Security Assessment',
+    description: 'Relatório de avaliação de controles baseado no Anexo A da ISO 27001:2022.',
+    template: `# ISO/IEC 27001:2022 — Security Assessment Report
+
+**Organization:** {{company}}
+**Assessment Date:** {{date}}
+**Assessor:** {{handle}}
+**Scope:** {{scope}}
+
+---
+
+## Executive Summary
+
+{{summary}}
+
+---
+
+## Scope & Objectives
+
+This assessment evaluates the implementation and effectiveness of information security controls in accordance with ISO/IEC 27001:2022, Annex A.
+
+**Assets in scope:** {{scope}}
+**Assessment period:** {{date}}
+
+---
+
+## Methodology
+
+Controls were assessed against the 93 controls defined in ISO/IEC 27001:2022 Annex A, grouped into 4 themes:
+
+| Theme | Controls |
+|-------|----------|
+| Organizational (A.5) | 37 controls |
+| People (A.6) | 8 controls |
+| Physical (A.7) | 14 controls |
+| Technological (A.8) | 34 controls |
+
+Rating scale: **Conformant** / **Partially Conformant** / **Non-Conformant** / **Not Applicable**
+
+---
+
+## Key Findings
+
+### Non-Conformities
+
+{{topFindings}}
+
+### Risks Identified
+
+{{impact}}
+
+---
+
+## Control Assessment Summary
+
+| Control Domain | Status | Observations |
+|----------------|--------|--------------|
+| A.5 Organizational Controls | {{ctrl_org}} | {{obs_org}} |
+| A.6 People Controls | {{ctrl_people}} | {{obs_people}} |
+| A.7 Physical Controls | {{ctrl_physical}} | {{obs_physical}} |
+| A.8 Technological Controls | {{ctrl_tech}} | {{obs_tech}} |
+
+---
+
+## Recommendations
+
+{{strategicRecs}}
+
+---
+
+## Remediation Plan
+
+| Non-Conformity | Control Ref | Priority | Owner | Target Date |
+|----------------|-------------|----------|-------|-------------|
+| {{finding_1_title}} | {{ctrl_ref}} | {{finding_1_severity}} | {{responsible}} | {{deadline}} |
+
+---
+
+## Conclusion
+
+{{conclusion}}
+
+---
+*Assessment conducted per ISO/IEC 27001:2022. Generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal).*
+`
+  },
+
+  {
+    id: 'pcidss',
+    title: 'PCI-DSS v4.0 — Security Assessment Report',
+    description: 'Report de avaliação de segurança alinhado ao PCI-DSS 4.0 (ROC/SAQ).',
+    template: `# PCI-DSS v4.0 — Security Assessment Report (SAR)
+
+**Merchant / Service Provider:** {{company}}
+**Assessment Date:** {{date}}
+**Qualified Security Assessor (QSA):** {{handle}}
+**Assessment Type:** {{assessment_type}}
+
+---
+
+## Executive Summary
+
+{{summary}}
+
+---
+
+## Scope
+
+**Cardholder Data Environment (CDE):** {{scope}}
+**Systems in scope:** {{scope}}
+**Assessment period:** {{date}}
+
+---
+
+## PCI-DSS Requirements Summary
+
+| Req | Title | Status | Findings |
+|-----|-------|--------|----------|
+| 1 | Network Security Controls | {{req1}} | |
+| 2 | Secure Configurations | {{req2}} | |
+| 3 | Protect Stored Account Data | {{req3}} | |
+| 4 | Protect Data in Transit | {{req4}} | |
+| 5 | Protect Against Malicious Software | {{req5}} | |
+| 6 | Secure Systems and Software | {{req6}} | |
+| 7 | Restrict Access by Business Need | {{req7}} | |
+| 8 | Identify Users and Authenticate Access | {{req8}} | |
+| 9 | Restrict Physical Access | {{req9}} | |
+| 10 | Log and Monitor All Access | {{req10}} | |
+| 11 | Test Security Regularly | {{req11}} | |
+| 12 | Support Information Security with Policies | {{req12}} | |
+
+---
+
+## Vulnerabilities Found
+
+{{topFindings}}
+
+---
+
+## Steps to Reproduce
+
+{{repro}}
+
+---
+
+## Evidence
+
+{{poc}}
+
+---
+
+## Impact Assessment
+
+{{impact}}
+
+---
+
+## Remediation Requirements
+
+{{strategicRecs}}
+
+### Remediation Deadlines
+
+| Finding | PCI Requirement | Priority | Deadline |
+|---------|-----------------|----------|----------|
+| {{finding_1_title}} | {{ctrl_ref}} | Immediate | {{deadline}} |
+
+---
+
+## Conclusion
+
+{{conclusion}}
+
+---
+
+**Overall PCI-DSS Compliance Status:** {{compliance_status}}
+
+*Report generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal) · PCI-DSS v4.0*
+`
+  },
+
+  {
+    id: 'owasp-asvs',
+    title: 'OWASP ASVS 4.0 — Application Security Verification',
+    description: 'Verificação de segurança de aplicação conforme OWASP ASVS 4.0 Level 1/2/3.',
+    template: `# OWASP ASVS 4.0 — Application Security Verification Report
+
+**Application:** {{company}}
+**Target URL:** {{url}}
+**Assessment Date:** {{date}}
+**Assessor:** {{handle}}
+**ASVS Level:** {{asvs_level}}
+
+---
+
+## Executive Summary
+
+{{summary}}
+
+---
+
+## Application Overview
+
+**Target:** {{url}}
+**Technology Stack:** {{stack}}
+**ASVS Level Assessed:** {{asvs_level}} (Level 1 = automated, Level 2 = manual, Level 3 = complete)
+
+---
+
+## ASVS Chapter Results
+
+| Chapter | Title | Pass | Fail | N/A |
+|---------|-------|------|------|-----|
+| V1 | Architecture, Design and Threat Modeling | | | |
+| V2 | Authentication | | | |
+| V3 | Session Management | | | |
+| V4 | Access Control | | | |
+| V5 | Validation, Sanitization and Encoding | | | |
+| V6 | Stored Cryptography | | | |
+| V7 | Error Handling and Logging | | | |
+| V8 | Data Protection | | | |
+| V9 | Communication | | | |
+| V10 | Malicious Code | | | |
+| V11 | Business Logic | | | |
+| V12 | Files and Resources | | | |
+| V13 | API and Web Service | | | |
+| V14 | Configuration | | | |
+
+---
+
+## Failed Verification Requirements
+
+{{topFindings}}
+
+---
+
+## Proof of Concept
+
+{{poc}}
+
+---
+
+## Steps to Reproduce
+
+{{repro}}
+
+---
+
+## Impact
+
+{{impact}}
+
+---
+
+## HTTP Request / Response Evidence
+
+**Request:**
+\`\`\`http
+{{request}}
+\`\`\`
+
+**Response:**
+\`\`\`http
+{{response}}
+\`\`\`
+
+---
+
+## Recommendations
+
+{{remediation}}
+
+---
+
+## References
+
+- OWASP ASVS 4.0: https://owasp.org/www-project-application-security-verification-standard/
+- {{references}}
+
+---
+
+**ASVS Compliance Score:** {{compliance_status}}
+
+*Report generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal) · OWASP ASVS 4.0*
+`
+  },
+
+  {
+    id: 'nist-csf',
+    title: 'NIST CSF 2.0 — Cybersecurity Assessment',
+    description: 'Avaliação de maturidade de segurança baseada no NIST Cybersecurity Framework 2.0.',
+    template: `# NIST CSF 2.0 — Cybersecurity Assessment Report
+
+**Organization:** {{company}}
+**Assessment Date:** {{date}}
+**Assessor:** {{handle}}
+**Scope:** {{scope}}
+
+---
+
+## Executive Summary
+
+{{summary}}
+
+---
+
+## Assessment Methodology
+
+This assessment evaluates cybersecurity maturity across the six NIST CSF 2.0 Functions using a Tier scale (1–4):
+
+| Tier | Label | Description |
+|------|-------|-------------|
+| 1 | Partial | Ad hoc, reactive |
+| 2 | Risk Informed | Aware but inconsistent |
+| 3 | Repeatable | Formal, consistent |
+| 4 | Adaptive | Continuously improving |
+
+---
+
+## CSF Function Assessment
+
+### GV — Govern
+**Current Tier:** {{tier_govern}} / 4
+
+{{obs_govern}}
+
+---
+
+### ID — Identify
+**Current Tier:** {{tier_identify}} / 4
+
+{{obs_identify}}
+
+---
+
+### PR — Protect
+**Current Tier:** {{tier_protect}} / 4
+
+{{obs_protect}}
+
+---
+
+### DE — Detect
+**Current Tier:** {{tier_detect}} / 4
+
+{{obs_detect}}
+
+---
+
+### RS — Respond
+**Current Tier:** {{tier_respond}} / 4
+
+{{obs_respond}}
+
+---
+
+### RC — Recover
+**Current Tier:** {{tier_recover}} / 4
+
+{{obs_recover}}
+
+---
+
+## Maturity Summary
+
+| Function | Current Tier | Target Tier | Gap |
+|----------|-------------|-------------|-----|
+| GV Govern | {{tier_govern}} | {{target_govern}} | |
+| ID Identify | {{tier_identify}} | {{target_identify}} | |
+| PR Protect | {{tier_protect}} | {{target_protect}} | |
+| DE Detect | {{tier_detect}} | {{target_detect}} | |
+| RS Respond | {{tier_respond}} | {{target_respond}} | |
+| RC Recover | {{tier_recover}} | {{target_recover}} | |
+
+---
+
+## Key Findings & Gaps
+
+{{topFindings}}
+
+---
+
+## Impact Assessment
+
+{{impact}}
+
+---
+
+## Strategic Recommendations
+
+{{strategicRecs}}
+
+---
+
+## Improvement Roadmap
+
+| Priority | Recommendation | Function | Owner | Timeline |
+|----------|---------------|----------|-------|----------|
+| High | {{finding_1_title}} | | {{responsible}} | {{deadline}} |
+
+---
+
+## Conclusion
+
+{{conclusion}}
+
+---
+
+*Assessment based on NIST CSF 2.0 (Feb 2024). Generated with [Pentest Arsenal](https://github.com/volksec/pentest-arsenal).*
+`
+  },
 ]
 
 // Extract {{vars}} from a template string preserving insertion order.

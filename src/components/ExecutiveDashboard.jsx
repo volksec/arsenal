@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { BarChart2, Shield, Clock, TrendingUp, FolderOpen, AlertTriangle } from 'lucide-react'
+import { BarChart2, Shield, Clock, TrendingUp, FolderOpen, AlertTriangle, Hourglass, CheckCircle2 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 
@@ -147,6 +147,25 @@ export default function ExecutiveDashboard({ activeProject = 'all' }) {
       .reduce((acc, f) => acc + (weights[f.severity] || 0), 0)
   }, [filtered])
 
+  const SLA_DAYS = { critical: 7, high: 30, medium: 90 }
+
+  const slaBreaches = useMemo(() => {
+    const now = Date.now()
+    return filtered.filter(f => {
+      if (!['open', 'triaging', 'confirmed'].includes(f.status)) return false
+      const threshold = SLA_DAYS[f.severity]
+      if (!threshold || !f.createdAt) return false
+      return (now - new Date(f.createdAt)) / 86400000 > threshold
+    })
+  }, [filtered])
+
+  const avgOpenAge = useMemo(() => {
+    const now = Date.now()
+    const opens = filtered.filter(f => ['open', 'triaging', 'confirmed'].includes(f.status) && f.createdAt)
+    if (!opens.length) return null
+    return Math.round(opens.reduce((acc, f) => acc + (now - new Date(f.createdAt)) / 86400000, 0) / opens.length)
+  }, [filtered])
+
   return (
     <>
       <PageHeader
@@ -177,6 +196,64 @@ export default function ExecutiveDashboard({ activeProject = 'all' }) {
               color="text-green-400"
             />
           </div>
+
+          {/* SLA metrics */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <MetricCard
+              icon={Hourglass}
+              label="SLA Breaches"
+              value={slaBreaches.length}
+              sub={slaBreaches.length > 0 ? 'findings fora do prazo' : 'todos dentro do SLA'}
+              color={slaBreaches.length > 0 ? 'text-red-400' : 'text-green-400'}
+            />
+            <MetricCard
+              icon={CheckCircle2}
+              label="Críticos > 7d"
+              value={slaBreaches.filter(f => f.severity === 'critical').length}
+              sub="SLA: 7 dias"
+              color="text-red-400"
+            />
+            <MetricCard
+              icon={CheckCircle2}
+              label="Altos > 30d"
+              value={slaBreaches.filter(f => f.severity === 'high').length}
+              sub="SLA: 30 dias"
+              color="text-orange-400"
+            />
+            <MetricCard
+              icon={Hourglass}
+              label="Idade Média (Open)"
+              value={avgOpenAge !== null ? `${avgOpenAge}d` : '—'}
+              sub="desde a abertura"
+              color="text-yellow-400"
+            />
+          </div>
+
+          {/* SLA breaches detail */}
+          {slaBreaches.length > 0 && (
+            <div className="card p-4 border-red-500/20 bg-red-500/5">
+              <h3 className="text-sm font-semibold text-red-400 flex items-center gap-2 mb-3">
+                <Hourglass className="w-4 h-4" /> Findings em SLA Breach
+              </h3>
+              <div className="space-y-1.5">
+                {slaBreaches.slice(0, 8).map(f => {
+                  const age = Math.round((Date.now() - new Date(f.createdAt)) / 86400000)
+                  const sev = f.severity || 'info'
+                  const clr = { critical: 'text-red-400', high: 'text-orange-400', medium: 'text-yellow-400', low: 'text-blue-400', info: 'text-slate-400' }[sev]
+                  return (
+                    <div key={f.id} className="flex items-center gap-3 text-xs">
+                      <span className={`font-bold uppercase w-14 shrink-0 ${clr}`}>{sev}</span>
+                      <span className="text-slate-300 flex-1 truncate">{f.title}</span>
+                      <span className="text-red-400 shrink-0">{age}d aberto</span>
+                    </div>
+                  )
+                })}
+                {slaBreaches.length > 8 && (
+                  <p className="text-xs text-slate-500 pt-1">+{slaBreaches.length - 8} outros...</p>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Severity distribution */}
