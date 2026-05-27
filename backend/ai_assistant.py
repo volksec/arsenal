@@ -501,3 +501,171 @@ Responda com este JSON exato:
         return {"raw": raw, "parse_error": True, "provider": provider}
 
     return {**result, "provider": provider, "model": model}
+
+
+# ---------------------------------------------------------------------------
+# Helper: get AI client from config (avoids duplicating setup in each endpoint)
+# ---------------------------------------------------------------------------
+
+async def _ai_call(messages: list[dict]) -> str:
+    cfg = _load_config()
+    provider = cfg.get("provider", "anthropic")
+    model    = cfg.get("model", _DEFAULT_MODELS.get(provider, ""))
+    key_map  = {
+        "anthropic": cfg.get("anthropic_key", ""),
+        "openai":    cfg.get("openai_key", ""),
+        "deepseek":  cfg.get("deepseek_key", ""),
+    }
+    key = key_map.get(provider, "").strip()
+    if provider != "ollama" and not key:
+        raise HTTPException(503, detail="AI Assistant não configurado. Adicione uma chave API nas configurações.")
+
+    if provider == "anthropic":
+        return await _call_anthropic(key, model, messages)
+    elif provider == "openai":
+        return await _call_openai_compat(OPENAI_URL, key, model, messages, "OpenAI")
+    elif provider == "deepseek":
+        return await _call_openai_compat(DEEPSEEK_URL, key, model, messages, "DeepSeek")
+    elif provider == "ollama":
+        ollama_url = cfg.get("ollama_url", "http://localhost:11434")
+        return await _call_ollama(ollama_url, model, messages)
+    raise HTTPException(400, detail=f"Provider desconhecido: {provider}")
+
+
+# ---------------------------------------------------------------------------
+# POST /ai/analyze-diff — AI analysis of scan diff
+# ---------------------------------------------------------------------------
+
+class DiffAnalysisRequest(BaseModel):
+    target: str
+    diff: dict
+    language: str = "pt"
+
+
+@ai_router.post("/analyze-diff")
+async def ai_analyze_diff(
+    req: DiffAnalysisRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    """Send recon diff to AI for analysis and risk assessment."""
+    diff = req.diff
+    lang = "Portuguese (Brazil)" if req.language == "pt" else "English"
+
+    new_subs  = diff.get("subdomains", {}).get("new", [])
+    gone_subs = diff.get("subdomains", {}).get("removed", [])
+    new_vulns = diff.get("vulnerabilities", {}).get("new", [])
+    gone_vulns= diff.get("vulnerabilities", {}).get("resolved", [])
+    new_ports = diff.get("ports", {}).get("new", [])
+    gone_ports= diff.get("ports", {}).get("removed", [])
+
+    summary_lines = [
+        f"Target: {req.target}",
+        f"New subdomains: {len(new_subs)} — {', '.join(new_subs[:10])}{'...' if len(new_subs) > 10 else ''}",
+        f"Removed subdomains: {len(gone_subs)}",
+        f"New vulnerabilities: {len(new_vulns)}",
+        f"Resolved vulnerabilities: {len(gone_vulns)}",
+        f"New open ports: {len(new_ports)} — {', '.join(new_ports[:10])}",
+        f"Closed ports: {len(gone_ports)}",
+    ]
+
+    if new_vulns:
+        summary_lines.append("\nNew vulnerabilities detail:")
+        for v in new_vulns[:10]:
+            name = v.get("name") or v.get("template", "")
+            sev  = v.get("severity", "?")
+            host = v.get("host") or v.get("matched", "")
+            summary_lines.append(f"  [{sev.upper()}] {name} — {host}")
+
+    diff_text = "\n".join(summary_lines)
+
+    prompt = f"""You are a senior penetration tester analyzing a recon diff for a security assessment.
+Respond in {lang}.
+
+Scan diff summary:
+{diff_text}
+
+Provide a structured analysis in Markdown covering:
+1. **Risk Assessment** — overall risk change (improved/degraded/neutral) and why
+2. **Key Findings** — most important new discoveries that need immediate attention
+3. **Attack Surface Changes** — notable expansions or reductions
+4. **Recommended Actions** — concrete next steps prioritized by risk
+
+Be concise and actionable. Focus on what matters for an attacker/defender."""
+
+    try:
+        reply = await _ai_call([{"role": "user", "content": prompt}])
+        return {"analysis": reply, "target": req.target}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, detail=f"Erro ao chamar AI: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------
+# POST /ai/executive-summary — one-click executive summary from findings
+# ---------------------------------------------------------------------------
+
+class ExecutiveSummaryRequest(BaseModel):
+    findings: list[dict]
+    target: Optional[str] = None
+    language: str = "pt"
+    company: Optional[str] = None
+
+
+@ai_router.post("/executive-summary")
+async def ai_executive_summary(
+    req: ExecutiveSummaryRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    """Generate executive summary from a list of findings."""
+    if not req.findings:
+        raise HTTPException(400, detail="Nenhum finding fornecido.")
+
+    lang = "Portuguese (Brazil)" if req.language == "pt" else "English"
+
+    sev_order = ["critical", "high", "medium", "low", "info"]
+    sev_counts: dict = {s: 0 for s in sev_order}
+    for f in req.findings:
+        s = (f.get("severity") or "info").lower()
+        sev_counts[s] = sev_counts.get(s, 0) + 1
+
+    sorted_findings = sorted(
+        req.findings,
+        key=lambda f: sev_order.index(f.get("severity", "info")) if f.get("severity", "info") in sev_order else 99
+    )
+
+    findings_text = ""
+    for i, f in enumerate(sorted_findings[:20], 1):
+        title = f.get("title", "Untitled")
+        sev   = (f.get("severity") or "info").upper()
+        desc  = (f.get("description") or "")[:200]
+        findings_text += f"{i}. [{sev}] {title}\n   {desc}\n\n"
+
+    sev_summary = ", ".join(f"{v} {k}" for k, v in sev_counts.items() if v > 0)
+    target_line = f"for {req.target}" if req.target else ""
+    company_line = f"Client: {req.company}" if req.company else ""
+
+    prompt = f"""You are a senior security consultant writing an executive summary for a penetration test report.
+Respond in {lang}.
+{company_line}
+Target: {target_line or 'undisclosed'}
+Total findings: {len(req.findings)} ({sev_summary})
+
+Findings:
+{findings_text}
+
+Write a professional executive summary (3-5 paragraphs) for a non-technical audience covering:
+1. Scope and methodology overview
+2. Key risk findings and business impact
+3. Overall security posture assessment
+4. Strategic recommendations
+
+Do NOT use markdown headers — write it as flowing professional prose paragraphs."""
+
+    try:
+        reply = await _ai_call([{"role": "user", "content": prompt}])
+        return {"summary": reply, "target": req.target}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, detail=f"Erro ao chamar AI: {exc}") from exc

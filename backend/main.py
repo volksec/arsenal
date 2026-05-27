@@ -569,6 +569,22 @@ async def report_js_secrets(
         return {"secrets": [], "count": 0}
 
 
+@reports_router.get("/{target}/cloud-assets")
+async def report_cloud_assets(
+    target: str, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    tdir = _assert_target(target)
+    path = os.path.join(tdir, "cloud_assets.json")
+    if not os.path.exists(path):
+        return {"assets": [], "count": 0}
+    try:
+        async with aiofiles.open(path, "r", encoding="utf-8") as f:
+            data = json.loads(await f.read())
+        return {"assets": data, "count": len(data)}
+    except Exception:
+        return {"assets": [], "count": 0}
+
+
 @reports_router.get("/{target}/commands")
 async def report_commands(
     target: str, _: UserInDB = Depends(get_current_user)

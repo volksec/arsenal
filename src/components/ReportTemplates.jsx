@@ -80,8 +80,10 @@ function AiReportModal({ onClose, onGenerated }) {
   const [reportType, setReportType] = useState('pentest')
   const [language, setLanguage]     = useState('pt')
   const [target, setTarget]         = useState('')
-  const [generating, setGenerating] = useState(false)
-  const [error, setError]           = useState('')
+  const [company, setCompany]           = useState('')
+  const [generating, setGenerating]     = useState(false)
+  const [execGenerating, setExecGenerating] = useState(false)
+  const [error, setError]               = useState('')
 
   const sorted = useMemo(() =>
     [...findings].sort((a, b) =>
@@ -94,8 +96,8 @@ function AiReportModal({ onClose, onGenerated }) {
     setSelected(allChecked ? new Set() : new Set(sorted.map(f => f.id)))
   }
 
-  async function generate() {
-    const toSend = sorted.filter(f => selected.has(f.id)).map(f => ({
+  function getSelectedFindings() {
+    return sorted.filter(f => selected.has(f.id)).map(f => ({
       title: f.title,
       severity: f.severity,
       url: f.url || '',
@@ -106,6 +108,10 @@ function AiReportModal({ onClose, onGenerated }) {
       cwes: f.cwes || [],
       vulnType: f.vulnType || '',
     }))
+  }
+
+  async function generate() {
+    const toSend = getSelectedFindings()
     if (!toSend.length) { setError('Selecione pelo menos 1 finding.'); return }
     setGenerating(true); setError('')
     try {
@@ -115,6 +121,19 @@ function AiReportModal({ onClose, onGenerated }) {
     } catch (err) {
       setError(err.message || 'Erro ao gerar relatório. Verifique a configuração do AI Assistant.')
     } finally { setGenerating(false) }
+  }
+
+  async function generateExecutiveSummary() {
+    const toSend = getSelectedFindings()
+    if (!toSend.length) { setError('Selecione pelo menos 1 finding.'); return }
+    setExecGenerating(true); setError('')
+    try {
+      const res = await api.aiExecutiveSummary(toSend, target || null, language, company || null)
+      onGenerated(res.summary || '')
+      onClose()
+    } catch (err) {
+      setError(err.message || 'Erro ao gerar resumo executivo. Verifique a configuração do AI Assistant.')
+    } finally { setExecGenerating(false) }
   }
 
   return (
@@ -132,7 +151,7 @@ function AiReportModal({ onClose, onGenerated }) {
 
         {/* Config */}
         <div className="px-5 py-4 border-b border-cyber-border/50 shrink-0 space-y-3">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-4 gap-3">
             <div>
               <label className="label text-xs">Tipo de Relatório</label>
               <select className="input text-sm" value={reportType} onChange={e => setReportType(e.target.value)}>
@@ -151,6 +170,10 @@ function AiReportModal({ onClose, onGenerated }) {
             <div>
               <label className="label text-xs">Alvo (opcional)</label>
               <input className="input text-sm" value={target} onChange={e => setTarget(e.target.value)} placeholder="example.com" />
+            </div>
+            <div>
+              <label className="label text-xs">Empresa (opcional)</label>
+              <input className="input text-sm" value={company} onChange={e => setCompany(e.target.value)} placeholder="Acme Corp" />
             </div>
           </div>
         </div>
@@ -194,8 +217,15 @@ function AiReportModal({ onClose, onGenerated }) {
           <div className="flex gap-2 justify-end">
             <button onClick={onClose} className="btn-secondary text-sm">Cancelar</button>
             <button
+              onClick={generateExecutiveSummary}
+              disabled={generating || execGenerating || selected.size === 0}
+              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            >
+              {execGenerating ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando...</> : <><FileText className="w-3.5 h-3.5" /> Resumo Executivo</>}
+            </button>
+            <button
               onClick={generate}
-              disabled={generating || selected.size === 0}
+              disabled={generating || execGenerating || selected.size === 0}
               className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
             >
               {generating ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando...</> : <><Sparkles className="w-3.5 h-3.5" /> Gerar Relatório</>}

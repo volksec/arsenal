@@ -193,7 +193,8 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 - [x] **Triage automático** — AI classifica severidade e sugere CWE/CVE ao criar finding
 - [x] **Remediação contextualizada** — AI gera passos de remediação específicos por tecnologia detectada
 - [x] **Chat com contexto de findings** — thread persistente referenciando findings do projeto ativo
-- [ ] **Análise de diff de scan** — AI compara dois scans e destaca o que piorou/melhorou
+- [x] **Análise de diff de scan** — AI compara dois scans e destaca o que piorou/melhorou
+- [x] **Resumo executivo automático** — AI gera resumo executivo em linguagem não-técnica para gestores
 - [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3 via Ollama (Ollama básico já suportado)
 
 #### 🔍 Recon Avançado
@@ -201,7 +202,7 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 - [x] **JS secret finder** — extrai secrets/tokens/endpoints de arquivos JavaScript com 16+ padrões de regex
 - [x] **Nuclei custom templates** — upload e gestão de templates `.yaml` personalizados via UI
 - [x] **Historical recon diff** — compara resultados de scans anteriores e destaca novos subdomínios/portas/vulns
-- [ ] **Cloud asset discovery** — integração com AWS/GCP/Azure para listar assets expostos na superfície de ataque
+- [x] **Cloud asset discovery** — detecção de assets em AWS/Azure/GCP/Cloudflare/Vercel/Netlify/Heroku e 10+ provedores via fingerprints DNS e CNAME
 - [x] **ASN lookup** — enumeração de CIDRs e IPs de um ASN alvo via bgpview.io + RDAP
 
 #### 📊 Visualização & Relatórios
@@ -217,6 +218,39 @@ Auditoria SAST completa com 12 vulnerabilidades corrigidas:
 - [x] **Email SMTP** — notificação ao completar recon ou encontrar finding crítico
 - [x] **Webhook genérico** — payload customizável com HMAC-SHA256 para integração com qualquer sistema
 - [x] **GitHub Issues** — cria issue automaticamente para cada finding confirmado (com labels de severidade)
+
+---
+
+### 🔜 v4.0 — Próximas Features
+
+#### 🤖 IA & Automação
+- [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3.x via Ollama com seleção de modelo na UI
+- [ ] **AI-assisted payload mutation** — AI gera variações de payloads baseadas no contexto do alvo
+- [ ] **Auto-import de findings de scan** — pipeline injeta achados do Nuclei/Nikto direto nos Findings
+- [ ] **Análise de código-fonte** — AI revisa trechos de código colados e aponta vulnerabilidades
+
+#### 🔍 Recon & Discovery
+- [ ] **Port fingerprinting avançado** — correlação de portas abertas com CVEs via banner grabbing
+- [ ] **GraphQL schema discovery** — detecta endpoints GraphQL e enumera schema via introspection
+- [ ] **Parameter discovery** — integração com Arjun para enumeração de parâmetros ocultos
+- [ ] **Technology detection** — detecção de stack (Wappalyzer-style) nos hosts descobertos
+
+#### 📊 Reporting & Compliance
+- [ ] **Templates de compliance** — ISO 27001, PCI-DSS, OWASP ASVS, NIST CSF
+- [ ] **Comparativo de scans** — dashboard de evolução do risco entre assessments
+- [ ] **Métricas de remediação** — SLA tracking: tempo de abertura → validação → fechamento
+- [ ] **Report co-autoria** — múltiplos usuários editando o mesmo relatório em tempo real
+
+#### 🔐 Segurança & Multi-tenant
+- [ ] **RBAC completo** — roles: Admin, Pentester, Viewer com permissões granulares por projeto
+- [ ] **SSO / SAML** — login via provedor corporativo (Okta, Azure AD)
+- [ ] **Vault de credenciais** — armazenamento seguro de tokens de API e credenciais de alvo
+- [ ] **Audit log exportável** — export do log imutável em CSV/JSON para auditorias externas
+
+#### 🔌 Integrações
+- [ ] **DefectDojo** — sincronização bidirecional de findings
+- [ ] **Splunk / Elastic SIEM** — export de eventos para correlação com alertas de produção
+- [ ] **Burp Suite Extension** — plugin Burp que envia findings diretamente para o PentestArsenal
 
 ---
 

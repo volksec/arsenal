@@ -4,7 +4,7 @@ import {
   Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
   Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   Filter, SortAsc, SortDesc, Search, ExternalLink, GitCompare,
-  Plus, Minus,
+  Plus, Minus, Sparkles, Cloud,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 
@@ -15,6 +15,7 @@ const TABS = [
   { id: 'vulns',        label: 'Vulnerabilities',  icon: Shield },
   { id: 'screenshots',  label: 'Screenshots',      icon: Camera },
   { id: 'commands',     label: 'Commands',         icon: Terminal },
+  { id: 'cloud',        label: 'Cloud Assets',     icon: Cloud },
   { id: 'diff',         label: 'Diff',             icon: GitCompare },
 ];
 
@@ -592,6 +593,9 @@ function DiffTab({ target }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [aiAnalysis, setAiAnalysis] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
 
   useEffect(() => {
     setLoading(true);
@@ -600,6 +604,21 @@ function DiffTab({ target }) {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [target]);
+
+  async function runAiAnalysis() {
+    if (!data) return;
+    setAiLoading(true);
+    setAiError('');
+    setAiAnalysis('');
+    try {
+      const res = await api.aiAnalyzeDiff(target, data);
+      setAiAnalysis(res.analysis || '');
+    } catch (err) {
+      setAiError(err.message || 'Erro ao chamar AI');
+    } finally {
+      setAiLoading(false);
+    }
+  }
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} />;
@@ -621,7 +640,27 @@ function DiffTab({ target }) {
         <span>Previous scan: <span className="text-slate-300">{fmt(data.prev_ts)}</span></span>
         <span className="text-slate-700">→</span>
         <span>Current scan: <span className="text-slate-300">{fmt(data.current_ts)}</span></span>
+        <button
+          onClick={runAiAnalysis}
+          disabled={aiLoading}
+          className="ml-auto btn-secondary text-xs flex items-center gap-1.5 disabled:opacity-60"
+        >
+          {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+          AI Analysis
+        </button>
       </div>
+
+      {aiError && <p className="text-xs text-red-400">{aiError}</p>}
+      {aiAnalysis && (
+        <div className="card p-4 border-cyber-accent/20 bg-cyber-accent/5">
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles className="w-4 h-4 text-cyber-accent" />
+            <span className="text-xs font-semibold text-cyber-accent">AI Analysis</span>
+          </div>
+          <div className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">{aiAnalysis}</div>
+        </div>
+      )}
+
       <DiffSection
         title="Subdomains"
         added={data.subdomains?.new || []}
@@ -640,6 +679,88 @@ function DiffTab({ target }) {
         removed={data.vulnerabilities?.removed || []}
         unchanged={data.vulnerabilities?.unchanged || 0}
       />
+    </div>
+  );
+}
+
+// ── Cloud Assets Tab ──────────────────────────────────────────────────────────
+const PROVIDER_COLORS = {
+  AWS:          'bg-orange-500/15 text-orange-400 border-orange-500/30',
+  Azure:        'bg-blue-500/15 text-blue-400 border-blue-500/30',
+  GCP:          'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
+  Cloudflare:   'bg-orange-400/15 text-orange-300 border-orange-400/30',
+  Netlify:      'bg-teal-500/15 text-teal-400 border-teal-500/30',
+  Vercel:       'bg-slate-400/15 text-slate-300 border-slate-400/30',
+  Heroku:       'bg-purple-500/15 text-purple-400 border-purple-500/30',
+  DigitalOcean: 'bg-blue-400/15 text-blue-300 border-blue-400/30',
+  Render:       'bg-green-500/15 text-green-400 border-green-500/30',
+  Railway:      'bg-pink-500/15 text-pink-400 border-pink-500/30',
+  'Fly.io':     'bg-violet-500/15 text-violet-400 border-violet-500/30',
+};
+
+function CloudAssetsTab({ target }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.getCloudAssets(target)
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [target]);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error} />;
+
+  const assets = data?.assets || [];
+  if (!assets.length) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-slate-500 gap-3">
+        <Cloud className="w-10 h-10 opacity-30" />
+        <p className="text-sm">No cloud assets detected yet.</p>
+        <p className="text-xs text-slate-600">Run a scan with Cloud Asset Discovery enabled to populate this tab.</p>
+      </div>
+    );
+  }
+
+  // Group by provider
+  const byProvider = assets.reduce((acc, a) => {
+    (acc[a.provider] = acc[a.provider] || []).push(a);
+    return acc;
+  }, {});
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 text-xs text-slate-500">
+        <Cloud className="w-4 h-4" />
+        <span>{assets.length} cloud asset{assets.length !== 1 ? 's' : ''} found across {Object.keys(byProvider).length} provider{Object.keys(byProvider).length !== 1 ? 's' : ''}</span>
+      </div>
+
+      {Object.entries(byProvider).map(([provider, items]) => {
+        const colorCls = PROVIDER_COLORS[provider] || 'bg-slate-500/15 text-slate-400 border-slate-500/30';
+        return (
+          <div key={provider} className="card p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex px-2 py-0.5 rounded text-xs font-bold border ${colorCls}`}>{provider}</span>
+              <span className="text-xs text-slate-500">{items.length} asset{items.length !== 1 ? 's' : ''}</span>
+            </div>
+            <div className="divide-y divide-cyber-border/20">
+              {items.map((a, i) => (
+                <div key={i} className="flex items-start gap-3 py-2 first:pt-0 last:pb-0">
+                  <div className="flex-1 min-w-0">
+                    <span className="text-xs font-mono text-slate-200 break-all">{a.hostname}</span>
+                    {a.via_cname && a.source_host && (
+                      <span className="ml-2 text-xs text-slate-600">(via CNAME of {a.source_host})</span>
+                    )}
+                  </div>
+                  <span className="text-xs text-slate-500 shrink-0">{a.service}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -777,6 +898,7 @@ export default function JobReport({ target, onBack }) {
         {activeTab === 'vulns' && <VulnsTab target={target} />}
         {activeTab === 'screenshots' && <ScreenshotsTab target={target} />}
         {activeTab === 'commands' && <CommandsTab job={job} />}
+        {activeTab === 'cloud' && <CloudAssetsTab target={target} />}
         {activeTab === 'diff' && <DiffTab target={target} />}
       </div>
     </div>

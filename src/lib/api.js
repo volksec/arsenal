@@ -502,6 +502,14 @@ async function asnLookup(target) {
   return request('POST', '/api/asn/lookup', { target });
 }
 
+async function aiAnalyzeDiff(target, diff, language = 'pt') {
+  return request('POST', '/api/ai/analyze-diff', { target, diff, language });
+}
+
+async function aiExecutiveSummary(findings, target, language = 'pt', company = '') {
+  return request('POST', '/api/ai/executive-summary', { findings, target, language, company });
+}
+
 async function createGithubIssue(title, body, severity, labels) {
   return request('POST', '/api/integrations/github/issue', { title, body, severity, labels });
 }
@@ -512,6 +520,10 @@ async function getTakeover(target) {
 
 async function getJsSecrets(target) {
   return request('GET', `/api/reports/${encodeURIComponent(target)}/js-secrets`);
+}
+
+async function getCloudAssets(target) {
+  return request('GET', `/api/reports/${encodeURIComponent(target)}/cloud-assets`);
 }
 
 async function sysreptorImportPull(project_id) {
@@ -635,7 +647,10 @@ export const api = {
   sysreptorExportPush,
   sysreptorSync,
   asnLookup,
+  aiAnalyzeDiff,
+  aiExecutiveSummary,
   getTakeover,
   getJsSecrets,
+  getCloudAssets,
   createGithubIssue,
 };

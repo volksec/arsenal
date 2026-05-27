@@ -3,7 +3,7 @@ import {
   Play, Pause, RotateCcw, X, Target, ChevronRight,
   AlertTriangle, CheckCircle, Clock, Loader2, Zap,
   Search, Globe, Camera, Radar, Shield, Server,
-  Upload, Trash2, BarChart3, Copy, Eye, Network, AlertCircle, Key,
+  Upload, Trash2, BarChart3, Copy, Eye, Network, AlertCircle, Key, Cloud,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useWebSocket } from '../lib/useWebSocket.js';
@@ -20,8 +20,9 @@ const ALL_STEPS = [
   { id: 'web_discovery',       label: 'Web Discovery',     icon: Search },
   { id: 'port_scan_nmap',      label: 'Port Scan (Nmap)',  icon: Network },
   { id: 'subdomain_takeover',  label: 'Takeover Check',   icon: AlertCircle },
-  { id: 'js_secret_finder',   label: 'JS Secrets',        icon: Key },
-  { id: 'vuln_scan_nuclei',    label: 'Nuclei Scan',       icon: Shield },
+  { id: 'js_secret_finder',      label: 'JS Secrets',        icon: Key },
+  { id: 'cloud_asset_discovery', label: 'Cloud Assets',      icon: Cloud },
+  { id: 'vuln_scan_nuclei',      label: 'Nuclei Scan',       icon: Shield },
   { id: 'vuln_scan_nikto',     label: 'Nikto',             icon: AlertTriangle },
 ];
 

@@ -28,6 +28,7 @@ PIPELINE_STEPS = [
     "port_scan_nmap",
     "subdomain_takeover",
     "js_secret_finder",
+    "cloud_asset_discovery",
     "vuln_scan_nuclei",
     "vuln_scan_nikto",
 ]
@@ -41,6 +42,7 @@ STEP_WEIGHTS: dict[str, int] = {
     "port_scan_nmap": 13,
     "subdomain_takeover": 8,
     "js_secret_finder": 8,
+    "cloud_asset_discovery": 7,
     "vuln_scan_nuclei": 15,
     "vuln_scan_nikto": 10,
 }
@@ -1039,6 +1041,158 @@ async def run_js_secret_finder(
 
 
 # ---------------------------------------------------------------------------
+# Step: cloud_asset_discovery
+# ---------------------------------------------------------------------------
+
+# CNAME/hostname patterns that indicate cloud provider ownership
+_CLOUD_PATTERNS: list[tuple[str, str, str]] = [
+    # (provider, service, regex_pattern)
+    ("AWS", "S3 Bucket",            r"[a-z0-9\-]+\.s3(?:[-\.][\w\-]+)?\.amazonaws\.com"),
+    ("AWS", "CloudFront",           r"[a-z0-9\-]+\.cloudfront\.net"),
+    ("AWS", "Elastic Beanstalk",    r"[a-z0-9\-]+\.elasticbeanstalk\.com"),
+    ("AWS", "Lambda URL",           r"[a-z0-9\-]+\.lambda-url\.[a-z0-9\-]+\.on\.aws"),
+    ("AWS", "API Gateway",          r"[a-z0-9\-]+\.execute-api\.[a-z0-9\-]+\.amazonaws\.com"),
+    ("AWS", "Amplify",              r"[a-z0-9\-]+\.amplifyapp\.com"),
+    ("AWS", "AppRunner",            r"[a-z0-9\-]+\.awsapprunner\.com"),
+    ("Azure", "Web App",            r"[a-z0-9\-]+\.azurewebsites\.net"),
+    ("Azure", "Blob Storage",       r"[a-z0-9\-]+\.blob\.core\.windows\.net"),
+    ("Azure", "CDN",                r"[a-z0-9\-]+\.azureedge\.net"),
+    ("Azure", "Static Web App",     r"[a-z0-9\-]+\.azurestaticapps\.net"),
+    ("Azure", "Container Instances",r"[a-z0-9\-]+\.azurecontainer\.io"),
+    ("Azure", "Traffic Manager",    r"[a-z0-9\-]+\.trafficmanager\.net"),
+    ("GCP", "Cloud Storage",        r"storage\.googleapis\.com/[a-z0-9\-_]+"),
+    ("GCP", "Cloud Run",            r"[a-z0-9\-]+\.run\.app"),
+    ("GCP", "App Engine",           r"[a-z0-9\-]+\.appspot\.com"),
+    ("GCP", "Firebase",             r"[a-z0-9\-]+\.firebaseapp\.com"),
+    ("GCP", "Firebase Hosting",     r"[a-z0-9\-]+\.web\.app"),
+    ("Cloudflare", "Workers",       r"[a-z0-9\-]+\.workers\.dev"),
+    ("Cloudflare", "Pages",         r"[a-z0-9\-]+\.pages\.dev"),
+    ("Netlify", "Hosting",          r"[a-z0-9\-]+\.netlify\.app"),
+    ("Vercel", "Hosting",           r"[a-z0-9\-]+\.vercel\.app"),
+    ("Heroku", "Dyno",              r"[a-z0-9\-]+\.herokuapp\.com"),
+    ("DigitalOcean", "App Platform",r"[a-z0-9\-]+\.ondigitalocean\.app"),
+    ("Render", "Service",           r"[a-z0-9\-]+\.onrender\.com"),
+    ("Railway", "Service",          r"[a-z0-9\-]+\.railway\.app"),
+    ("Fly.io", "Service",           r"[a-z0-9\-]+\.fly\.dev"),
+]
+
+_CLOUD_PATTERNS_COMPILED = [(p, s, _re.compile(r, _re.IGNORECASE)) for p, s, r in _CLOUD_PATTERNS]
+
+
+async def run_cloud_asset_discovery(
+    target: str,
+    outdir: str,
+    options: dict,
+    log_fn: Callable,
+    cancel_flag: dict,
+    job_id: str,
+) -> dict:
+    """
+    Scan discovered subdomains and CNAME records for cloud provider fingerprints.
+    No external API keys required — works offline against DNS data from previous steps.
+    """
+    subs_file = os.path.join(outdir, "subdomains.txt")
+    resolved_file = os.path.join(outdir, "resolved.txt")
+
+    # Collect all hostnames to inspect
+    all_hosts: list[str] = [target]
+    if os.path.exists(subs_file):
+        all_hosts.extend(_read_lines(subs_file))
+    if os.path.exists(resolved_file):
+        # resolved.txt has "hostname [IP]" format — extract the hostname part
+        for line in _read_lines(resolved_file):
+            h = line.split()[0]
+            if h and h not in all_hosts:
+                all_hosts.append(h)
+
+    all_hosts = list(dict.fromkeys(all_hosts))  # deduplicate, preserve order
+    log_fn(f"[cloud_discovery] Scanning {len(all_hosts)} hostnames for cloud assets...", "INFO")
+
+    assets: list[dict] = []
+    seen_keys: set[str] = set()
+
+    def _match_hostname(hostname: str) -> list[dict]:
+        found = []
+        for provider, service, pattern in _CLOUD_PATTERNS_COMPILED:
+            if pattern.search(hostname):
+                key = f"{provider}:{service}:{hostname}"
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    found.append({
+                        "hostname": hostname,
+                        "provider": provider,
+                        "service": service,
+                    })
+        return found
+
+    for host in all_hosts:
+        if cancel_flag.get(job_id):
+            break
+        matches = _match_hostname(host)
+        assets.extend(matches)
+
+    # Also resolve CNAMEs for subdomains and check those
+    dig_available = bool(_tool("dig"))
+    if dig_available:
+        async def _get_cname(h: str) -> str:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "dig", "+short", "CNAME", h,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await asyncio.wait_for(proc.communicate(), timeout=8)
+                return out.decode("utf-8", errors="replace").strip().rstrip(".")
+            except Exception:
+                return ""
+
+        # Check CNAMEs in chunks
+        chunk_size = 15
+        cname_hosts = all_hosts[:100]  # cap to avoid too many DNS lookups
+        for i in range(0, len(cname_hosts), chunk_size):
+            if cancel_flag.get(job_id):
+                break
+            chunk = cname_hosts[i:i + chunk_size]
+            cnames = await asyncio.gather(*[_get_cname(h) for h in chunk], return_exceptions=True)
+            for host, cname in zip(chunk, cnames):
+                if isinstance(cname, Exception) or not cname:
+                    continue
+                matches = _match_hostname(cname)
+                for m in matches:
+                    m["via_cname"] = True
+                    m["source_host"] = host
+                assets.extend(matches)
+
+    # Deduplicate final list
+    final_assets: list[dict] = []
+    final_seen: set[str] = set()
+    for a in assets:
+        key = f"{a['provider']}:{a['service']}:{a['hostname']}"
+        if key not in final_seen:
+            final_seen.add(key)
+            final_assets.append(a)
+
+    # Group by provider for summary
+    by_provider: dict[str, int] = {}
+    for a in final_assets:
+        by_provider[a["provider"]] = by_provider.get(a["provider"], 0) + 1
+
+    summary = ", ".join(f"{p}:{n}" for p, n in sorted(by_provider.items()))
+    log_fn(f"[cloud_discovery] Found {len(final_assets)} cloud assets. {summary}", "INFO")
+
+    # Save results
+    out_file = os.path.join(outdir, "cloud_assets.json")
+    try:
+        import json as _json
+        with open(out_file, "w", encoding="utf-8") as f:
+            _json.dump(final_assets, f, indent=2)
+    except Exception as exc:
+        log_fn(f"[cloud_discovery] Failed to write results: {exc}", "WARNING")
+
+    return {"cloud_assets": len(final_assets), "cloud_providers": by_provider}
+
+
+# ---------------------------------------------------------------------------
 # Main pipeline runner
 # ---------------------------------------------------------------------------
 
@@ -1051,6 +1205,7 @@ STEP_FUNCTIONS = {
     "port_scan_nmap": run_nmap,
     "subdomain_takeover": run_subdomain_takeover,
     "js_secret_finder": run_js_secret_finder,
+    "cloud_asset_discovery": run_cloud_asset_discovery,
     "vuln_scan_nuclei": run_vuln_nuclei,
     "vuln_scan_nikto": run_vuln_nikto,
 }
