@@ -200,35 +200,35 @@ docker compose up -d   # http://localhost:5000
 
 ---
 
-### ✅ v4.0 — Em Andamento
+### ✅ v4.0 — Concluído
 
 #### 🤖 IA & Automação
 - [x] **Auto-import de findings de scan** — botão "Import to Findings" na aba Vulnerabilities do Job Report injeta achados do Nuclei diretamente no tracker de Findings, com deduplicação e vinculação ao projeto ativo
-- [ ] **Suporte a modelos locais avançados** — Mistral, CodeLlama, Llama 3.x via Ollama com seleção de modelo na UI
-- [ ] **AI-assisted payload mutation** — AI gera variações de payloads baseadas no contexto do alvo
-- [ ] **Análise de código-fonte** — AI revisa trechos de código colados e aponta vulnerabilidades
+- [x] **Suporte a modelos locais avançados** — Ollama com listagem dinâmica de modelos instalados (Mistral, Llama 3, CodeLlama, etc.) via `/api/ai/models`
+- [x] **AI-assisted payload mutation** — botão "AI" em cada payload gera 5 variações de bypass/evasão usando o provider AI configurado
+- [x] **Análise de código-fonte** — ferramenta Code Review (AI) na aba Tools: cola código, AI retorna lista de vulnerabilidades com severidade, descrição, recomendação e CWE
 
 #### 🔍 Recon & Discovery
-- [ ] **Port fingerprinting avançado** — correlação de portas abertas com CVEs via banner grabbing
-- [ ] **GraphQL schema discovery** — detecta endpoints GraphQL e enumera schema via introspection
-- [ ] **Parameter discovery** — integração com Arjun para enumeração de parâmetros ocultos
-- [ ] **Technology detection** — detecção de stack (Wappalyzer-style) nos hosts descobertos
+- [x] **Port fingerprinting avançado** — aba Ports no Job Report exibe dados do nmap XML (IP, porta, protocolo, estado, serviço, produto/versão)
+- [x] **GraphQL schema discovery** — ferramenta GraphQL Discovery na aba Tools: envia introspection query via backend (com proteção SSRF), renderiza árvore de tipos interativa
+- [x] **Parameter discovery** — grupo "Parameter Discovery" nos Recon Commands com Arjun (GET/POST/JSON), x8, paramspider e gau
+- [x] **Technology detection** — ferramenta Tech Detector na aba Tools: fingerprint de tecnologias por cabeçalhos HTTP e corpo da resposta (Wappalyzer-style, client-side)
 
 #### 📊 Reporting & Compliance
 - [x] **Templates de compliance** — ISO 27001:2022, PCI-DSS v4.0, OWASP ASVS 4.0 (L1/L2/L3) e NIST CSF 2.0 adicionados ao Report Templates
-- [x] **Métricas de remediação SLA** — Executive Dashboard agora exibe SLA breaches por severidade (Crítico >7d, Alto >30d, Médio >90d), idade média de findings abertos e lista de violações
-- [ ] **Comparativo de scans** — dashboard de evolução do risco entre assessments
+- [x] **Métricas de remediação SLA** — Executive Dashboard exibe SLA breaches por severidade (Crítico >7d, Alto >30d, Médio >90d), idade média de findings abertos e lista de violações
+- [x] **Comparativo de scans** — Executive Dashboard com comparativo lado a lado entre projetos (total, críticos, altos, open, resolved, risk score, Δ)
 - [ ] **Report co-autoria** — múltiplos usuários editando o mesmo relatório em tempo real
 
 #### 🔐 Segurança & Multi-tenant
-- [ ] **RBAC completo** — roles: Admin, Pentester, Viewer com permissões granulares por projeto
+- [x] **RBAC completo** — 3 roles: Admin (full access), Pentester (write ops), Viewer (read-only); role badge na sidebar; admin-only nav items (Users, Settings); backend `require_pentester` dependency
 - [ ] **SSO / SAML** — login via provedor corporativo (Okta, Azure AD)
-- [ ] **Vault de credenciais** — armazenamento seguro de tokens de API e credenciais de alvo
-- [ ] **Audit log exportável** — export do log imutável em CSV/JSON para auditorias externas
+- [x] **Vault de credenciais** — armazenamento local criptografado com AES-256-GCM (Web Crypto API, PBKDF2 key derivation), reveal/copy por campo, senha mestre não recuperável
+- [x] **Audit log exportável** — botão "Audit Log" em Logs exporta o log imutável em JSON; endpoint `/api/audit/export` suporta JSON e CSV
 
 #### 🔌 Integrações
-- [ ] **DefectDojo** — sincronização bidirecional de findings
-- [ ] **Splunk / Elastic SIEM** — export de eventos para correlação com alertas de produção
+- [x] **DefectDojo** — export de findings via API v2 (cria engagement + importa findings com severidade/status/verificação mapeados)
+- [x] **Splunk / Elastic SIEM** — push para Splunk HEC e Elasticsearch bulk API; botão "SIEM Export" no header de Findings
 - [ ] **Burp Suite Extension** — plugin Burp que envia findings diretamente para o PentestArsenal
 
 ---

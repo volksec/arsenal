@@ -286,11 +286,14 @@ def get_user_by_id(user_id: str) -> Optional[UserInDB]:
     return None
 
 
-def create_user(username: str, password: str, role: str = "user") -> UserInDB:
+VALID_ROLES = ("admin", "pentester", "viewer")
+
+
+def create_user(username: str, password: str, role: str = "pentester") -> UserInDB:
     if get_user(username):
         raise ValueError(f"User '{username}' already exists")
-    if role not in ("admin", "user"):
-        raise ValueError("Role must be 'admin' or 'user'")
+    if role not in VALID_ROLES:
+        raise ValueError(f"Role must be one of: {', '.join(VALID_ROLES)}")
     validate_password_strength(password)
 
     users = load_users()
@@ -314,7 +317,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 def ensure_default_admin() -> None:
     """Create default admin user if no users exist. Called on startup."""
     if not load_users():
-        create_user("admin", "admin123", role="admin")
+        create_user("admin", "admin123", role="admin")  # noqa: S106 — default changed on first login
         logger.warning(
             "========================================================\n"
             "  WARNING: Default admin user created (admin / admin123)\n"
@@ -385,6 +388,16 @@ async def require_admin(user: UserInDB = Depends(get_current_user)) -> UserInDB:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required",
+        )
+    return user
+
+
+async def require_pentester(user: UserInDB = Depends(get_current_user)) -> UserInDB:
+    """Admin or pentester — blocks viewer-only accounts from write operations."""
+    if user.role not in ("admin", "pentester"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Pentester or admin privileges required",
         )
     return user
 
@@ -654,8 +667,8 @@ async def update_user_endpoint(
             raise HTTPException(status_code=400, detail=str(exc))
         target["hashed_password"] = pwd_context.hash(req.password)
     if req.role is not None:
-        if req.role not in ("admin", "user"):
-            raise HTTPException(status_code=400, detail="Role must be 'admin' or 'user'")
+        if req.role not in VALID_ROLES:
+            raise HTTPException(status_code=400, detail=f"Role must be one of: {', '.join(VALID_ROLES)}")
         target["role"] = req.role
     if req.active is not None:
         target["active"] = req.active

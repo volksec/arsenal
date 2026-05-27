@@ -538,6 +538,18 @@ async function graphqlIntrospect(url, authHeader = '', extraHeaders = {}) {
   return request('POST', '/api/tools/graphql-introspect', { url, auth_header: authHeader, headers: extraHeaders });
 }
 
+async function defectdojoExport(findings, engagement_name = 'PentestArsenal Import', product_id = '') {
+  return request('POST', '/api/integrations/defectdojo/export', { findings, engagement_name, product_id: product_id || undefined })
+}
+
+async function splunkPush(findings, source = 'pentest-arsenal') {
+  return request('POST', '/api/integrations/splunk/push', { findings, source })
+}
+
+async function elasticPush(findings, source = 'pentest-arsenal') {
+  return request('POST', '/api/integrations/elastic/push', { findings, source })
+}
+
 async function exportAuditLog(format = 'json') {
   const base = getBaseUrl();
   const token = getToken();
@@ -679,4 +691,7 @@ export const api = {
   getNmapPorts,
   graphqlIntrospect,
   exportAuditLog,
+  defectdojoExport,
+  splunkPush,
+  elasticPush,
 };

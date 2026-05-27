@@ -66,7 +66,7 @@ const NAV_BACKEND = [
   { id: 'blogs',       label: 'Logs',         icon: ScrollText },
   { id: 'monitors',    label: 'Monitors',     icon: Radio },
   { id: 'users',       label: 'Users',        icon: Users, adminOnly: true },
-  { id: 'bsettings',   label: 'Settings',     icon: Settings },
+  { id: 'bsettings',   label: 'Settings',     icon: Settings, adminOnly: true },
 ]
 
 function storedUser() {
@@ -228,7 +228,7 @@ export default function App() {
             </div>
             <div className="min-w-0">
               <div className="font-semibold text-slate-100 tracking-tight leading-tight">PentestArsenal</div>
-              <div className="text-[9px] uppercase tracking-widest text-slate-500 leading-tight">v3.0 · VolkSec</div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-500 leading-tight">v4.0 · VolkSec</div>
             </div>
           </div>
         </div>
@@ -274,7 +274,14 @@ export default function App() {
                 }`} />
                 <span className="text-[9px] uppercase tracking-widest text-slate-500 font-medium">Backend</span>
                 {backendOnline && backendUser && (
-                  <span className="ml-auto text-[9px] text-slate-600 truncate max-w-[70px]">{backendUser.username}</span>
+                  <div className="ml-auto flex items-center gap-1 min-w-0">
+                    <span className="text-[9px] text-slate-600 truncate max-w-[55px]">{backendUser.username}</span>
+                    <span className={`text-[8px] px-1 py-0.5 rounded font-bold uppercase shrink-0 ${
+                      backendUser.role === 'admin' ? 'text-purple-400 bg-purple-500/15' :
+                      backendUser.role === 'pentester' ? 'text-cyan-400 bg-cyan-500/15' :
+                      'text-slate-500 bg-slate-500/15'
+                    }`}>{backendUser.role}</span>
+                  </div>
                 )}
               </div>
 

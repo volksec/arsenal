@@ -5,15 +5,15 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 
-const ROLES = ['admin', 'operator', 'viewer'];
+const ROLES = ['admin', 'pentester', 'viewer'];
 
 function RoleBadge({ role }) {
   const styles = {
-    admin:    'bg-purple-500/20 text-purple-400 border-purple-500/30',
-    operator: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
-    viewer:   'bg-slate-500/20 text-slate-400 border-slate-500/30',
+    admin:     'bg-purple-500/20 text-purple-400 border-purple-500/30',
+    pentester: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
+    viewer:    'bg-slate-500/20 text-slate-400 border-slate-500/30',
   };
-  const icons = { admin: Crown, operator: ShieldCheck, viewer: User };
+  const icons = { admin: Crown, pentester: ShieldCheck, viewer: User };
   const cls = styles[role] || styles.viewer;
   const Icon = icons[role] || User;
   return (

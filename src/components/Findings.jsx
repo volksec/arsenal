@@ -4,7 +4,7 @@ import {
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
   AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square,
-  Sparkles, Loader2
+  Sparkles, Loader2, Send
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
@@ -662,6 +662,68 @@ function ImportModal({ onClose, onImport }) {
   )
 }
 
+// ── SIEM / DefectDojo bulk export ────────────────────────────────────────────
+
+function SiemExportMenu({ findings }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(null)
+  const [msg, setMsg] = useState('')
+
+  async function push(target) {
+    setBusy(target)
+    setMsg('')
+    try {
+      if (target === 'defectdojo') await api.defectdojoExport(findings)
+      else if (target === 'splunk') await api.splunkPush(findings)
+      else if (target === 'elastic') await api.elasticPush(findings)
+      setMsg(`✓ ${findings.length} findings enviados para ${target}`)
+    } catch (e) {
+      setMsg(`✗ ${e.message}`)
+    } finally {
+      setBusy(null)
+      setTimeout(() => setMsg(''), 4000)
+    }
+    setOpen(false)
+  }
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="btn-secondary flex items-center gap-1.5 text-sm"
+      >
+        <Send size={14} /> SIEM Export
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-44 bg-cyber-panel border border-cyber-border rounded-lg shadow-xl z-20 py-1">
+          {[
+            { id: 'defectdojo', label: 'DefectDojo' },
+            { id: 'splunk',     label: 'Splunk HEC' },
+            { id: 'elastic',    label: 'Elasticsearch' },
+          ].map(({ id, label }) => (
+            <button
+              key={id}
+              onClick={() => push(id)}
+              disabled={!!busy}
+              className="w-full text-left px-3 py-2 text-xs text-slate-300 hover:bg-cyber-card hover:text-cyber-accent transition-colors flex items-center gap-2 disabled:opacity-50"
+            >
+              {busy === id ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {msg && (
+        <div className={`absolute right-0 top-full mt-1 text-xs px-3 py-1.5 rounded border z-20 whitespace-nowrap ${
+          msg.startsWith('✓') ? 'text-green-400 border-green-500/30 bg-green-500/10' : 'text-red-400 border-red-500/30 bg-red-500/10'
+        }`}>
+          {msg}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Main Findings component ───────────────────────────────────────────────────
 
 export default function Findings({ activeProject = 'all' }) {
@@ -771,6 +833,7 @@ export default function Findings({ activeProject = 'all' }) {
         }
         actions={
           <div className="flex items-center gap-2">
+            <SiemExportMenu findings={filtered} />
             <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5 text-sm">
               <FileInput size={15} /> Import Scanner
             </button>

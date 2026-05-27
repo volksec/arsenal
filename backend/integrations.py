@@ -35,6 +35,15 @@ class IntegrationsConfigRequest(BaseModel):
     SLACK_WEBHOOK_URL: Optional[str] = None
     GITHUB_TOKEN: Optional[str] = None
     GITHUB_REPO: Optional[str] = None
+    DEFECTDOJO_URL: Optional[str] = None
+    DEFECTDOJO_API_KEY: Optional[str] = None
+    DEFECTDOJO_PRODUCT_ID: Optional[str] = None
+    SPLUNK_HEC_URL: Optional[str] = None
+    SPLUNK_HEC_TOKEN: Optional[str] = None
+    SPLUNK_INDEX: Optional[str] = None
+    ELASTIC_URL: Optional[str] = None
+    ELASTIC_API_KEY: Optional[str] = None
+    ELASTIC_INDEX: Optional[str] = None
 
 
 class NotionExportRequest(BaseModel):
@@ -359,6 +368,180 @@ async def create_github_issue(
 
 
 # ---------------------------------------------------------------------------
+# POST /defectdojo/export — push findings to DefectDojo v2 API
+# ---------------------------------------------------------------------------
+
+
+class DefectDojoExportRequest(BaseModel):
+    findings: list[dict]
+    engagement_name: str = "PentestArsenal Import"
+    product_id: Optional[str] = None  # overrides settings value
+
+
+_DD_SEVERITY = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info"}
+
+
+@integrations_router.post("/defectdojo/export")
+async def defectdojo_export(
+    req: DefectDojoExportRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    base_url = getattr(settings, "DEFECTDOJO_URL", "").rstrip("/")
+    api_key  = getattr(settings, "DEFECTDOJO_API_KEY", "")
+    product_id = req.product_id or getattr(settings, "DEFECTDOJO_PRODUCT_ID", "")
+
+    if not base_url or not api_key:
+        raise HTTPException(status_code=400, detail="DEFECTDOJO_URL and DEFECTDOJO_API_KEY must be configured")
+    if not product_id:
+        raise HTTPException(status_code=400, detail="DEFECTDOJO_PRODUCT_ID must be configured")
+
+    headers = {"Authorization": f"Token {api_key}", "Content-Type": "application/json"}
+    created, errors = 0, []
+
+    async with aiohttp.ClientSession() as session:
+        # Create a new engagement
+        eng_payload = {
+            "name": req.engagement_name,
+            "product": int(product_id),
+            "target_start": str(date.today()),
+            "target_end":   str(date.today()),
+            "status": "In Progress",
+            "engagement_type": "CI/CD",
+        }
+        async with session.post(f"{base_url}/api/v2/engagements/", json=eng_payload, headers=headers) as r:
+            if r.status not in (200, 201):
+                detail = (await r.json().catch(lambda _: {})).get("detail", f"HTTP {r.status}")
+                raise HTTPException(status_code=502, detail=f"DefectDojo engagement create failed: {detail}")
+            eng = await r.json()
+            engagement_id = eng["id"]
+
+        # Import findings
+        for f in req.findings:
+            finding_payload = {
+                "title": f.get("title", "Untitled"),
+                "description": f.get("description", ""),
+                "severity": _DD_SEVERITY.get((f.get("severity") or "info").lower(), "Info"),
+                "test": engagement_id,
+                "numerical_severity": {"Critical": 4, "High": 3, "Medium": 2, "Low": 1, "Info": 0}[
+                    _DD_SEVERITY.get((f.get("severity") or "info").lower(), "Info")
+                ],
+                "active": f.get("status", "open") not in ("resolved", "false_positive"),
+                "false_p": f.get("status") == "false_positive",
+                "duplicate": f.get("status") == "duplicate",
+                "out_of_scope": False,
+                "verified": f.get("status") in ("confirmed", "reported", "resolved"),
+                "mitigation": f.get("remediation", ""),
+                "references": f.get("url", ""),
+                "engagement": engagement_id,
+            }
+            async with session.post(f"{base_url}/api/v2/findings/", json=finding_payload, headers=headers) as r:
+                if r.status in (200, 201):
+                    created += 1
+                else:
+                    errors.append(f"{f.get('title', '?')}: HTTP {r.status}")
+
+    return {"ok": True, "engagement_id": engagement_id, "created": created, "errors": errors}
+
+
+# ---------------------------------------------------------------------------
+# POST /splunk/push — push findings to Splunk HEC
+# ---------------------------------------------------------------------------
+
+
+class SiemExportRequest(BaseModel):
+    findings: list[dict]
+    source: str = "pentest-arsenal"
+
+
+@integrations_router.post("/splunk/push")
+async def splunk_push(
+    req: SiemExportRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    from datetime import datetime, timezone as tz
+    hec_url   = getattr(settings, "SPLUNK_HEC_URL", "").rstrip("/")
+    hec_token = getattr(settings, "SPLUNK_HEC_TOKEN", "")
+    index     = getattr(settings, "SPLUNK_INDEX", "pentest-arsenal")
+
+    if not hec_url or not hec_token:
+        raise HTTPException(status_code=400, detail="SPLUNK_HEC_URL and SPLUNK_HEC_TOKEN must be configured")
+
+    events = []
+    for f in req.findings:
+        events.append({
+            "time": datetime.now(tz.utc).timestamp(),
+            "index": index,
+            "source": req.source,
+            "sourcetype": "pentest:finding",
+            "event": {
+                "id": f.get("id"), "title": f.get("title"), "severity": f.get("severity"),
+                "status": f.get("status"), "url": f.get("url"), "cwe": f.get("cwe"),
+                "cvss": f.get("cvss"), "project_id": f.get("project_id"),
+                "createdAt": f.get("createdAt"),
+            },
+        })
+
+    # Splunk HEC accepts newline-delimited JSON
+    body = "\n".join(__import__("json").dumps(e) for e in events)
+    headers = {"Authorization": f"Splunk {hec_token}", "Content-Type": "application/json"}
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(f"{hec_url}/services/collector/event", data=body, headers=headers) as r:
+            if r.status not in (200, 201):
+                detail = await r.text()
+                raise HTTPException(status_code=502, detail=f"Splunk HEC error {r.status}: {detail[:200]}")
+    return {"ok": True, "events_sent": len(events)}
+
+
+# ---------------------------------------------------------------------------
+# POST /elastic/push — bulk index findings into Elasticsearch
+# ---------------------------------------------------------------------------
+
+
+@integrations_router.post("/elastic/push")
+async def elastic_push(
+    req: SiemExportRequest,
+    _: UserInDB = Depends(get_current_user),
+) -> dict:
+    import json as _json
+    elastic_url = getattr(settings, "ELASTIC_URL", "").rstrip("/")
+    api_key     = getattr(settings, "ELASTIC_API_KEY", "")
+    index       = getattr(settings, "ELASTIC_INDEX", "pentest-arsenal")
+
+    if not elastic_url or not api_key:
+        raise HTTPException(status_code=400, detail="ELASTIC_URL and ELASTIC_API_KEY must be configured")
+
+    lines = []
+    for f in req.findings:
+        meta = _json.dumps({"index": {"_index": index}})
+        doc  = _json.dumps({
+            "@timestamp": f.get("createdAt") or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "id": f.get("id"), "title": f.get("title"), "severity": f.get("severity"),
+            "status": f.get("status"), "url": f.get("url"), "cwe": f.get("cwe"),
+            "cvss": f.get("cvss"), "project_id": f.get("project_id"),
+            "description": (f.get("description") or "")[:2000],
+        })
+        lines.extend([meta, doc])
+
+    body = "\n".join(lines) + "\n"
+    headers = {
+        "Authorization": f"ApiKey {api_key}",
+        "Content-Type": "application/x-ndjson",
+    }
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(f"{elastic_url}/_bulk", data=body, headers=headers) as r:
+            if r.status not in (200, 201):
+                detail = await r.text()
+                raise HTTPException(status_code=502, detail=f"Elasticsearch bulk error {r.status}: {detail[:200]}")
+            resp = await r.json()
+            if resp.get("errors"):
+                err_count = sum(1 for item in resp.get("items", []) if item.get("index", {}).get("error"))
+                return {"ok": err_count == 0, "indexed": len(req.findings), "errors": err_count}
+    return {"ok": True, "indexed": len(req.findings)}
+
+
+# ---------------------------------------------------------------------------
 # GET /status
 # ---------------------------------------------------------------------------
 
@@ -368,10 +551,13 @@ async def integrations_status(
     _: UserInDB = Depends(get_current_user),
 ) -> dict:
     return {
-        "notion": bool(_notion_key() and _notion_db()),
-        "jira": _jira_configured(),
-        "slack": bool(_slack_webhook()),
-        "github": bool(getattr(settings, "GITHUB_TOKEN", "") and getattr(settings, "GITHUB_REPO", "")),
+        "notion":     bool(_notion_key() and _notion_db()),
+        "jira":       _jira_configured(),
+        "slack":      bool(_slack_webhook()),
+        "github":     bool(getattr(settings, "GITHUB_TOKEN", "") and getattr(settings, "GITHUB_REPO", "")),
+        "defectdojo": bool(getattr(settings, "DEFECTDOJO_URL", "") and getattr(settings, "DEFECTDOJO_API_KEY", "")),
+        "splunk":     bool(getattr(settings, "SPLUNK_HEC_URL", "") and getattr(settings, "SPLUNK_HEC_TOKEN", "")),
+        "elastic":    bool(getattr(settings, "ELASTIC_URL", "") and getattr(settings, "ELASTIC_API_KEY", "")),
     }
 
 
@@ -389,6 +575,15 @@ _INTEGRATION_KEYS = [
     "SLACK_WEBHOOK_URL",
     "GITHUB_TOKEN",
     "GITHUB_REPO",
+    "DEFECTDOJO_URL",
+    "DEFECTDOJO_API_KEY",
+    "DEFECTDOJO_PRODUCT_ID",
+    "SPLUNK_HEC_URL",
+    "SPLUNK_HEC_TOKEN",
+    "SPLUNK_INDEX",
+    "ELASTIC_URL",
+    "ELASTIC_API_KEY",
+    "ELASTIC_INDEX",
 ]
 
 
@@ -427,4 +622,13 @@ async def get_integrations_config(
         "SLACK_WEBHOOK_URL":  mask(getattr(settings, "SLACK_WEBHOOK_URL", "")),
         "GITHUB_TOKEN":       mask(getattr(settings, "GITHUB_TOKEN", "")),
         "GITHUB_REPO":        getattr(settings, "GITHUB_REPO", ""),
+        "DEFECTDOJO_URL":     getattr(settings, "DEFECTDOJO_URL", ""),
+        "DEFECTDOJO_API_KEY": mask(getattr(settings, "DEFECTDOJO_API_KEY", "")),
+        "DEFECTDOJO_PRODUCT_ID": getattr(settings, "DEFECTDOJO_PRODUCT_ID", ""),
+        "SPLUNK_HEC_URL":     getattr(settings, "SPLUNK_HEC_URL", ""),
+        "SPLUNK_HEC_TOKEN":   mask(getattr(settings, "SPLUNK_HEC_TOKEN", "")),
+        "SPLUNK_INDEX":       getattr(settings, "SPLUNK_INDEX", "pentest-arsenal"),
+        "ELASTIC_URL":        getattr(settings, "ELASTIC_URL", ""),
+        "ELASTIC_API_KEY":    mask(getattr(settings, "ELASTIC_API_KEY", "")),
+        "ELASTIC_INDEX":      getattr(settings, "ELASTIC_INDEX", "pentest-arsenal"),
     }
