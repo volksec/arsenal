@@ -939,6 +939,191 @@ function KanbanBoard({ findings, onEdit, onStatusChange }) {
   )
 }
 
+// ── Analytics View ────────────────────────────────────────────────────────────
+
+function AnalyticsView({ findings, targets }) {
+  const byType = {}
+  const byScope = {}
+  const byStatus = {}
+  const byTarget = {}
+  const byMonth = {}
+
+  findings.forEach(f => {
+    const type = f.vulnType === 'Custom' ? (f.vulnTypeCustom || 'Unknown') : (f.vulnType || 'Unknown')
+    const scope = f.scope || 'unknown'
+    const status = f.status || 'open'
+    const target = f.targetName || 'Unlinked'
+    const month = f.createdAt ? f.createdAt.slice(0, 7) : 'unknown'
+
+    byType[type] = (byType[type] || 0) + 1
+    byScope[scope] = (byScope[scope] || 0) + 1
+    byStatus[status] = (byStatus[status] || 0) + 1
+    byTarget[target] = (byTarget[target] || 0) + 1
+    byMonth[month] = (byMonth[month] || 0) + 1
+  })
+
+  const topTypes = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 8)
+  const topTargets = Object.entries(byTarget).sort((a, b) => b[1] - a[1]).slice(0, 6)
+  const timeToFix = findings
+    .filter(f => f.status === 'resolved' && f.createdAt && f.updatedAt)
+    .map(f => {
+      const created = new Date(f.createdAt)
+      const resolved = new Date(f.updatedAt)
+      return Math.ceil((resolved - created) / (1000 * 60 * 60 * 24))
+    })
+  const avgDays = timeToFix.length > 0 ? Math.round(timeToFix.reduce((a, b) => a + b, 0) / timeToFix.length) : 0
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Vulnerability Types */}
+        <div className="card p-4">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Top Tipos de Vulnerabilidade</h3>
+          <div className="space-y-2">
+            {topTypes.map(([type, count]) => {
+              const pct = Math.round((count / findings.length) * 100)
+              return (
+                <div key={type} className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-300 truncate" title={type}>{type}</p>
+                    <div className="h-1.5 bg-cyber-panel rounded-full overflow-hidden mt-0.5">
+                      <div className="h-full bg-cyber-accent/70" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                  <span className="text-xs text-slate-500 whitespace-nowrap">{count}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Scope Distribution */}
+        <div className="card p-4">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Distribuição por Scope</h3>
+          <div className="space-y-1.5">
+            {Object.entries(byScope).sort((a, b) => b[1] - a[1]).map(([scope, count]) => {
+              const scopeLabel = scopeById(scope).label
+              const pct = Math.round((count / findings.length) * 100)
+              return (
+                <div key={scope} className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-400 flex-1">{scopeLabel}</span>
+                  <span className="text-slate-600">{count}</span>
+                  <span className="w-8 text-right text-slate-700">{pct}%</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Status Distribution */}
+        <div className="card p-4">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Distribuição por Status</h3>
+          <div className="space-y-1.5">
+            {Object.entries(byStatus).sort((a, b) => b[1] - a[1]).map(([s, count]) => {
+              const statusLabel = STATUS[s]?.label || s
+              const pct = Math.round((count / findings.length) * 100)
+              return (
+                <div key={s} className="flex items-center gap-2 text-xs">
+                  <span className={'badge inline-block ' + (STATUS[s]?.color ?? '')} style={{ fontSize: '9px' }}>
+                    {statusLabel}
+                  </span>
+                  <span className="flex-1 text-slate-600 text-right">{count} ({pct}%)</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Top Targets */}
+        <div className="card p-4">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Alvos Mais Afetados</h3>
+          <div className="space-y-2">
+            {topTargets.map(([target, count]) => {
+              const maxCount = Math.max(...topTargets.map(t => t[1]))
+              const pct = Math.round((count / maxCount) * 100)
+              return (
+                <div key={target} className="flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-300 truncate" title={target}>{target || '(Sem vínculo)'}</p>
+                    <div className="h-2 bg-cyber-panel rounded-full overflow-hidden mt-0.5">
+                      <div className="h-full bg-orange-500/70" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                  <span className="text-xs text-slate-500 w-6 text-right">{count}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Key Metrics */}
+        <div className="card p-4 space-y-3">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Métricas Principais</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-slate-600 text-xs">Abertos</p>
+              <p className="text-xl font-semibold text-slate-100">{byStatus['open'] || 0}</p>
+            </div>
+            <div>
+              <p className="text-slate-600 text-xs">Resolvidos</p>
+              <p className="text-xl font-semibold text-green-400">{byStatus['resolved'] || 0}</p>
+            </div>
+            <div>
+              <p className="text-slate-600 text-xs">Taxa de Resolução</p>
+              <p className="text-lg font-semibold text-cyber-accent">
+                {findings.length > 0 ? Math.round(((byStatus['resolved'] || 0) / findings.length) * 100) : 0}%
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-600 text-xs">Média de Dias</p>
+              <p className="text-lg font-semibold text-yellow-400">{avgDays}d</p>
+            </div>
+          </div>
+          <div className="pt-2 border-t border-cyber-border text-xs text-slate-500">
+            <p>• {findings.length} total de findings</p>
+            <p>• {Object.keys(byTarget).length} alvos</p>
+            <p>• {Object.keys(byType).length} tipos de vulnerabilidade</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Timeline */}
+      {Object.keys(byMonth).length > 1 && (
+        <div className="card p-4">
+          <h3 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Timeline (Findings por Mês)</h3>
+          <div className="flex items-end gap-1 h-20">
+            {Object.entries(byMonth)
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .slice(-12)
+              .map(([month, count]) => {
+                const maxCount = Math.max(...Object.values(byMonth))
+                const pct = (count / maxCount) * 100
+                return (
+                  <div
+                    key={month}
+                    className="flex-1 bg-cyber-accent/70 rounded-t-sm hover:bg-cyber-accent transition-colors group relative cursor-default"
+                    style={{ height: `${Math.max(5, pct)}%` }}
+                    title={`${month}: ${count} findings`}
+                  >
+                    <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-slate-600 group-hover:text-slate-400 transition-colors pointer-events-none">
+                      {count}
+                    </span>
+                  </div>
+                )
+              })}
+          </div>
+          <div className="flex justify-between text-[10px] text-slate-600 mt-1 px-1">
+            <span>12 meses atrás</span>
+            <span>Hoje</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Main Findings component ───────────────────────────────────────────────────
 
 export default function Findings({ activeProject = 'all' }) {
@@ -1177,9 +1362,10 @@ export default function Findings({ activeProject = 'all' }) {
             <span className="text-xs text-slate-500 whitespace-nowrap">{filtered.length} itens</span>
             <div className="ml-auto flex gap-1">
               {[
-                { id: 'table',  icon: '⊞', title: 'Tabela' },
-                { id: 'kanban', icon: '▥',  title: 'Kanban' },
-                { id: 'matrix', icon: '⊟', title: 'Risk Matrix' },
+                { id: 'table',    icon: '⊞', title: 'Tabela' },
+                { id: 'kanban',   icon: '▥', title: 'Kanban' },
+                { id: 'matrix',   icon: '⊟', title: 'Risk Matrix' },
+                { id: 'analytics', icon: '📊', title: 'Analytics' },
               ].map(v => (
                 <button
                   key={v.id}
@@ -1216,6 +1402,8 @@ export default function Findings({ activeProject = 'all' }) {
             setFindings(prev => prev.map(f => f.id === id ? { ...f, status, updatedAt: now } : f))
           }}
         />
+      ) : viewMode === 'analytics' ? (
+        <AnalyticsView findings={filtered} targets={targets} />
       ) : (
         <div className="card overflow-hidden">
           {/* Bulk action bar */}
