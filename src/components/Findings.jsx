@@ -4,7 +4,7 @@ import {
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
   AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square,
-  Sparkles, Loader2, Send
+  Sparkles, Loader2, Send, RotateCcw
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
@@ -125,6 +125,7 @@ const emptyForm = {
   pocImages: [],
   notes: '',
   comments: [],
+  retests: [],
   createdAt: '',
   updatedAt: '',
 }
@@ -739,6 +740,7 @@ export default function Findings({ activeProject = 'all' }) {
   const [showImport, setShowImport]     = useState(false)
   const [triaging, setTriaging]         = useState(false)
   const [triageError, setTriageError]   = useState('')
+  const [selected, setSelected]         = useState(new Set())
 
   const activeProjectObj = useMemo(() =>
     projects.find(p => p.id === activeProject) || null
@@ -797,6 +799,47 @@ export default function Findings({ activeProject = 'all' }) {
   function remove(id) {
     if (!confirm('Remover este finding?')) return
     setFindings(prev => prev.filter(f => f.id !== id))
+  }
+
+  function toggleSelect(id) {
+    setSelected(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectAll() {
+    if (selected.size === filtered.length) {
+      setSelected(new Set())
+    } else {
+      setSelected(new Set(filtered.map(f => f.id)))
+    }
+  }
+
+  function bulkSetStatus(status) {
+    const now = new Date().toISOString()
+    setFindings(prev => prev.map(f => selected.has(f.id) ? { ...f, status, updatedAt: now } : f))
+  }
+
+  function bulkSetSeverity(severity) {
+    const now = new Date().toISOString()
+    setFindings(prev => prev.map(f => selected.has(f.id) ? { ...f, severity, updatedAt: now } : f))
+  }
+
+  function bulkDelete() {
+    if (!confirm(`Remover ${selected.size} findings selecionados?`)) return
+    setFindings(prev => prev.filter(f => !selected.has(f.id)))
+    setSelected(new Set())
+  }
+
+  function bulkExport() {
+    const data = findings.filter(f => selected.has(f.id))
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = `findings-export-${Date.now()}.json`; a.click()
+    URL.revokeObjectURL(url)
   }
 
   function handleImport(newFindings) {
@@ -904,10 +947,50 @@ export default function Findings({ activeProject = 'all' }) {
         </div>
       ) : (
         <div className="card overflow-hidden">
+          {/* Bulk action bar */}
+          {selected.size > 0 && (
+            <div className="flex items-center gap-3 px-4 py-2.5 bg-cyber-accent/10 border-b border-cyber-accent/20 flex-wrap">
+              <span className="text-xs text-cyber-accent font-medium">{selected.size} selecionado{selected.size !== 1 ? 's' : ''}</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  className="input text-xs py-1 px-2 h-auto"
+                  defaultValue=""
+                  onChange={e => { if (e.target.value) { bulkSetStatus(e.target.value); e.target.value = '' } }}
+                >
+                  <option value="" disabled>Status →</option>
+                  {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </select>
+                <select
+                  className="input text-xs py-1 px-2 h-auto"
+                  defaultValue=""
+                  onChange={e => { if (e.target.value) { bulkSetSeverity(e.target.value); e.target.value = '' } }}
+                >
+                  <option value="" disabled>Severity →</option>
+                  {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </select>
+                <button onClick={bulkExport} className="btn-ghost text-xs py-1 px-2 flex items-center gap-1">
+                  <Copy size={11} /> Export JSON
+                </button>
+                <button onClick={bulkDelete} className="btn-ghost text-xs py-1 px-2 text-red-400 hover:bg-red-500/10 flex items-center gap-1">
+                  <Trash2 size={11} /> Deletar
+                </button>
+              </div>
+              <button onClick={() => setSelected(new Set())} className="ml-auto btn-ghost text-xs py-1 px-2 text-slate-500">
+                <X size={11} />
+              </button>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wider text-slate-500 border-b border-cyber-border bg-cyber-panel/50">
+                  <th className="px-3 py-2 w-8">
+                    <button onClick={toggleSelectAll} className="text-slate-500 hover:text-slate-300 transition-colors">
+                      {selected.size > 0 && selected.size === filtered.length
+                        ? <CheckSquare size={13} className="text-cyber-accent" />
+                        : <Square size={13} />}
+                    </button>
+                  </th>
                   <th className="px-4 py-2 w-24">Sev.</th>
                   <th className="px-4 py-2">Título / URL</th>
                   <th className="px-4 py-2 w-36">Scope</th>
@@ -923,7 +1006,9 @@ export default function Findings({ activeProject = 'all' }) {
                   <FindingRow
                     key={f.id}
                     finding={f}
-                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [] })}
+                    selected={selected.has(f.id)}
+                    onToggleSelect={() => toggleSelect(f.id)}
+                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [] })}
                     onRemove={() => remove(f.id)}
                   />
                 ))}
@@ -948,12 +1033,17 @@ export default function Findings({ activeProject = 'all' }) {
 
 // ── Table row ─────────────────────────────────────────────────────────────────
 
-function FindingRow({ finding: f, onEdit, onRemove }) {
+function FindingRow({ finding: f, onEdit, onRemove, selected, onToggleSelect }) {
   const cves = f.cves ?? []
   const displayType = f.vulnType === 'Custom' ? (f.vulnTypeCustom || 'Custom') : (f.vulnType || '—')
 
   return (
-    <tr className="border-b border-cyber-border last:border-0 hover:bg-cyber-panel/30">
+    <tr className={`border-b border-cyber-border last:border-0 hover:bg-cyber-panel/30 ${selected ? 'bg-cyber-accent/5' : ''}`}>
+      <td className="px-3 py-3">
+        <button onClick={onToggleSelect} className="text-slate-500 hover:text-slate-300 transition-colors">
+          {selected ? <CheckSquare size={13} className="text-cyber-accent" /> : <Square size={13} />}
+        </button>
+      </td>
       <td className="px-4 py-3">
         <span className={'badge ' + (SEVERITY[f.severity]?.cls ?? '')}>
           {SEVERITY[f.severity]?.label ?? f.severity}
@@ -1155,6 +1245,106 @@ function OcrSection({ pocImages, onInsertText }) {
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
+const RETEST_RESULTS = [
+  { value: 'confirmed_fixed',   label: 'Confirmado corrigido', cls: 'text-green-400' },
+  { value: 'still_vulnerable',  label: 'Ainda vulnerável',     cls: 'text-red-400' },
+  { value: 'partial_fix',       label: 'Correção parcial',     cls: 'text-yellow-400' },
+  { value: 'not_tested',        label: 'Não testado',          cls: 'text-slate-400' },
+]
+
+function RetestTab({ retests, onUpdate }) {
+  const [date, setDate]   = useState(() => new Date().toISOString().slice(0, 10))
+  const [result, setResult] = useState('not_tested')
+  const [tester, setTester] = useState('')
+  const [notes, setNotes] = useState('')
+
+  function addRetest() {
+    const entry = {
+      id: Date.now().toString(),
+      date,
+      result,
+      tester: tester.trim() || 'me',
+      notes: notes.trim(),
+      createdAt: new Date().toISOString(),
+    }
+    onUpdate([...retests, entry])
+    setNotes('')
+  }
+
+  function removeRetest(id) {
+    onUpdate(retests.filter(r => r.id !== id))
+  }
+
+  const latestResult = retests.length > 0 ? retests[retests.length - 1].result : null
+  const latestCls = RETEST_RESULTS.find(r => r.value === latestResult)?.cls ?? 'text-slate-400'
+
+  return (
+    <div className="space-y-4">
+      {latestResult && (
+        <div className={`text-xs font-medium ${latestCls} flex items-center gap-1.5`}>
+          <RotateCcw size={11} />
+          Último retest: {RETEST_RESULTS.find(r => r.value === latestResult)?.label}
+        </div>
+      )}
+
+      {/* History */}
+      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+        {retests.length === 0 && (
+          <div className="text-xs text-slate-600 text-center py-4">Nenhum retest registrado</div>
+        )}
+        {retests.map(r => {
+          const res = RETEST_RESULTS.find(x => x.value === r.result)
+          return (
+            <div key={r.id} className="bg-cyber-panel/50 rounded-md p-3 group flex gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className={`text-[10px] font-medium ${res?.cls ?? 'text-slate-400'}`}>{res?.label ?? r.result}</span>
+                  <span className="text-[10px] text-slate-600">{r.date}</span>
+                  {r.tester && <span className="text-[10px] text-slate-600">por {r.tester}</span>}
+                </div>
+                {r.notes && <p className="text-xs text-slate-400 break-words">{r.notes}</p>}
+              </div>
+              <button onClick={() => removeRetest(r.id)} className="opacity-0 group-hover:opacity-100 text-slate-600 hover:text-red-400 transition-all shrink-0">
+                <Trash2 size={10} />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Add retest */}
+      <div className="border-t border-cyber-border pt-3 space-y-3">
+        <p className="text-xs text-slate-500 font-medium">Novo retest</p>
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="label">Data</label>
+            <input type="date" className="input text-xs" value={date} onChange={e => setDate(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Resultado</label>
+            <select className="input text-xs" value={result} onChange={e => setResult(e.target.value)}>
+              {RETEST_RESULTS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">Testador</label>
+            <input className="input text-xs" placeholder="nome" value={tester} onChange={e => setTester(e.target.value)} />
+          </div>
+        </div>
+        <textarea
+          className="input w-full text-xs resize-none min-h-[60px]"
+          placeholder="Observações do retest…"
+          value={notes}
+          onChange={e => setNotes(e.target.value)}
+        />
+        <button onClick={addRetest} className="btn-primary text-xs flex items-center gap-1.5">
+          <RotateCcw size={12} /> Registrar retest
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function CommentsTab({ comments, onUpdate }) {
   const [text, setText] = useState('')
 
@@ -1296,12 +1486,14 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
   const pocImages = editing.pocImages ?? []
 
   const comments = editing.comments ?? []
+  const retests  = editing.retests  ?? []
 
   const tabs = [
     { id: 'basic',     label: 'Básico' },
     { id: 'technical', label: 'Técnico' },
     { id: 'evidence',  label: `Evidências${pocImages.length ? ` (${pocImages.length})` : ''}` },
     { id: 'notes',     label: 'Notas' },
+    { id: 'retest',    label: `Retest${retests.length ? ` (${retests.length})` : ''}` },
     { id: 'comments',  label: `Comentários${comments.length ? ` (${comments.length})` : ''}` },
   ]
 
@@ -1319,7 +1511,27 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
           <h3 className="font-semibold text-slate-100">
             {editing.id ? 'Editar finding' : 'Novo finding'}
           </h3>
-          <button onClick={onClose} className="btn-ghost p-1"><X size={16} /></button>
+          <div className="flex items-center gap-2">
+            {!editing.id && (() => {
+              const raw = localStorage.getItem('pa::template_pending')
+              if (!raw) return null
+              return (
+                <button
+                  onClick={() => {
+                    try {
+                      const tpl = JSON.parse(raw)
+                      upd(tpl)
+                      localStorage.removeItem('pa::template_pending')
+                    } catch (_) {}
+                  }}
+                  className="btn-ghost text-xs flex items-center gap-1 text-cyber-accent border border-cyber-accent/30"
+                >
+                  <RefreshCw size={11} /> Carregar template
+                </button>
+              )
+            })()}
+            <button onClick={onClose} className="btn-ghost p-1"><X size={16} /></button>
+          </div>
         </div>
 
         {/* Tabs */}
@@ -1619,6 +1831,11 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                 />
               </div>
             </div>
+          )}
+
+          {/* ── Tab: Retest ── */}
+          {activeTab === 'retest' && (
+            <RetestTab retests={retests} onUpdate={r => upd({ retests: r })} />
           )}
 
           {/* ── Tab: Comentários ── */}
