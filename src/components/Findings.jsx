@@ -142,6 +142,7 @@ const emptyForm = {
   dueDate: '',
   likelihood: '',
   compliance: [],
+  labels: [],
   createdAt: '',
   updatedAt: '',
 }
@@ -179,6 +180,80 @@ function estimateLocalStorageBytes() {
     }
   } catch {}
   return total
+}
+
+// ── Tag input for Labels ────────────────────────────────────────────────────
+
+function LabelInput({ value = [], onChange }) {
+  const [input, setInput]             = useState('')
+  const [error, setError]             = useState('')
+
+  const LABEL_COLORS = [
+    'bg-purple-500/20 text-purple-300 border-purple-500/30',
+    'bg-pink-500/20 text-pink-300 border-pink-500/30',
+    'bg-blue-500/20 text-blue-300 border-blue-500/30',
+    'bg-green-500/20 text-green-300 border-green-500/30',
+    'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
+    'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
+    'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
+    'bg-teal-500/20 text-teal-300 border-teal-500/30',
+  ]
+
+  function getLabelColor(idx) {
+    return LABEL_COLORS[idx % LABEL_COLORS.length]
+  }
+
+  function tryAdd(raw) {
+    const label = raw.trim()
+    if (!label) return
+    if (label.length > 20) { setError('Label máx 20 caracteres'); return }
+    if (value.includes(label)) { setError('Label já existe'); return }
+    if (value.length >= 5) { setError('Máximo 5 labels'); return }
+    setError('')
+    onChange([...value, label])
+    setInput('')
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault()
+      tryAdd(input)
+    } else if (e.key === 'Backspace' && !input && value.length > 0) {
+      onChange(value.slice(0, -1))
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5 items-center bg-cyber-panel border border-cyber-border rounded-md p-2 min-h-[40px] focus-within:ring-2 focus-within:ring-cyber-accent/40 focus-within:border-cyber-accent/40">
+        {value.map((label, idx) => (
+          <span
+            key={label}
+            className={`chip text-xs px-2 py-1 border flex items-center gap-1 ${getLabelColor(idx)}`}
+          >
+            #{label}
+            <button
+              type="button"
+              onClick={() => onChange(value.filter(v => v !== label))}
+              className="hover:text-red-400 transition-colors"
+            >
+              <X size={9} />
+            </button>
+          </span>
+        ))}
+        <input
+          className="bg-transparent border-none outline-none text-xs text-slate-100 placeholder-slate-600 flex-1 min-w-[120px]"
+          placeholder={value.length >= 5 ? 'Máx 5' : 'Label, Enter'}
+          value={input}
+          onChange={e => { setInput(e.target.value); setError('') }}
+          onKeyDown={handleKey}
+          onBlur={() => input && tryAdd(input)}
+          disabled={value.length >= 5}
+        />
+      </div>
+      {error && <p className="text-xs text-red-400 flex items-center gap-1"><AlertCircle size={10} />{error}</p>}
+    </div>
+  )
 }
 
 // ── Tag input for CVEs ────────────────────────────────────────────────────────
@@ -911,6 +986,18 @@ function KanbanBoard({ findings, onEdit, onStatusChange }) {
                   {f.targetName && (
                     <p className="text-[10px] text-slate-600 mt-1 truncate">{f.targetName}</p>
                   )}
+                  {(f.labels ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-0.5 mt-1">
+                      {(f.labels ?? []).slice(0, 2).map(label => (
+                        <span key={label} className="text-[8px] px-1 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                          #{label}
+                        </span>
+                      ))}
+                      {(f.labels ?? []).length > 2 && (
+                        <span className="text-[8px] text-slate-600">+{(f.labels ?? []).length - 2}</span>
+                      )}
+                    </div>
+                  )}
                   {f.dueDate && (() => {
                     const s = getSlaStatus(f.dueDate)
                     return s !== 'none' ? (
@@ -1526,6 +1613,20 @@ function FindingRow({ finding: f, onEdit, onRemove, selected, onToggleSelect }) 
           <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-500 mt-0.5">
             <Image size={9} /> {f.pocImages.length} POC
           </span>
+        )}
+        {(f.labels ?? []).length > 0 && (
+          <div className="flex flex-wrap gap-0.5 mt-1">
+            {(f.labels ?? []).slice(0, 2).map(label => (
+              <span key={label} className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                #{label}
+              </span>
+            ))}
+            {(f.labels ?? []).length > 2 && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-700/20 text-slate-400">
+                +{(f.labels ?? []).length - 2}
+              </span>
+            )}
+          </div>
         )}
       </td>
       <td className="px-4 py-3">
@@ -2172,6 +2273,11 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
                   onChange={e => upd({ impact: e.target.value })}
                   placeholder="Qual o impacto de negócio / técnico desta vulnerabilidade?"
                 />
+              </div>
+
+              <div>
+                <label className="label">Labels / Tags</label>
+                <LabelInput value={editing.labels ?? []} onChange={v => upd({ labels: v })} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
