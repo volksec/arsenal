@@ -1402,6 +1402,77 @@ export default function Findings({ activeProject = 'all' }) {
 
       {/* Filter bar */}
       <div className="card p-4 mb-4">
+        {/* Quick filters */}
+        <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-cyber-border">
+          <span className="text-xs text-slate-600">Filtros rápidos:</span>
+          <button
+            onClick={() => {
+              setSeverityFilter('critical')
+              setStatusFilter('open')
+              setScopeFilter('all')
+              setSlaFilter('all')
+              setComplianceFilter('all')
+            }}
+            className="text-xs px-2 py-1 rounded border border-red-600/30 text-red-400 hover:bg-red-600/10 transition-colors"
+            title="Abertos + Críticos"
+          >
+            🔴 Críticos
+          </button>
+          <button
+            onClick={() => {
+              setSeverityFilter('all')
+              setStatusFilter('open')
+              setScopeFilter('all')
+              setSlaFilter('due_soon')
+              setComplianceFilter('all')
+            }}
+            className="text-xs px-2 py-1 rounded border border-yellow-600/30 text-yellow-400 hover:bg-yellow-600/10 transition-colors"
+            title="Status aberto + SLA vencendo"
+          >
+            ⏰ Due Soon
+          </button>
+          <button
+            onClick={() => {
+              setSeverityFilter('all')
+              setStatusFilter('triaging')
+              setScopeFilter('all')
+              setSlaFilter('all')
+              setComplianceFilter('all')
+            }}
+            className="text-xs px-2 py-1 rounded border border-blue-600/30 text-blue-400 hover:bg-blue-600/10 transition-colors"
+            title="Em triagem"
+          >
+            🔍 Triaging
+          </button>
+          <button
+            onClick={() => {
+              setSeverityFilter('all')
+              setStatusFilter('reported')
+              setScopeFilter('all')
+              setSlaFilter('all')
+              setComplianceFilter('all')
+            }}
+            className="text-xs px-2 py-1 rounded border border-purple-600/30 text-purple-400 hover:bg-purple-600/10 transition-colors"
+            title="Reportados (aguardando resposta)"
+          >
+            📬 Reported
+          </button>
+          <button
+            onClick={() => {
+              setSeverityFilter('all')
+              setStatusFilter('all')
+              setScopeFilter('all')
+              setSlaFilter('all')
+              setComplianceFilter('all')
+              setQuery('')
+            }}
+            className="text-xs px-2 py-1 rounded border border-slate-600/30 text-slate-400 hover:bg-slate-600/10 transition-colors"
+            title="Limpar filtros"
+          >
+            ✕ Limpar
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           <div className="md:col-span-2 relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
