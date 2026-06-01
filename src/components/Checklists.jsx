@@ -127,6 +127,11 @@ export default function Checklists() {
               <div className="text-xs text-slate-500 p-3">Nenhum checklist neste domínio.</div>
             ) : filteredLists.map((c) => {
               const active = c.id === activeListId
+              const cChecks = state[targetKey] || {}
+              const cTotal = c.sections.reduce((a, s) => a + s.items.length, 0)
+              const cDone  = c.sections.reduce((a, s, si) =>
+                a + s.items.filter((_, ii) => cChecks[`${c.id}::${si}::${ii}`]).length, 0)
+              const cPct = cTotal > 0 ? Math.round((cDone / cTotal) * 100) : 0
               return (
                 <button
                   key={c.id}
@@ -143,8 +148,19 @@ export default function Checklists() {
                     <span className={`px-1.5 py-0 rounded border text-[9px] font-medium leading-4 ${DOMAIN_COLORS[c.domain] || ''}`}>
                       {c.domain}
                     </span>
+                    {cDone > 0 && (
+                      <span className="text-[9px] text-slate-500 ml-auto">{cPct}%</span>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">{c.description}</div>
+                  {cTotal > 0 && (
+                    <div className="h-0.5 bg-cyber-panel rounded-full overflow-hidden mt-1.5">
+                      <div
+                        className={`h-full transition-all rounded-full ${cPct === 100 ? 'bg-green-500' : 'bg-cyber-accent/60'}`}
+                        style={{ width: `${cPct}%` }}
+                      />
+                    </div>
+                  )}
                 </button>
               )
             })}

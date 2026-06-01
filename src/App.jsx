@@ -40,6 +40,7 @@ import AttackSurfaceMap from './components/AttackSurfaceMap.jsx'
 import VulnTimeline from './components/VulnTimeline.jsx'
 import Vault from './components/Vault.jsx'
 import Notes from './components/Notes.jsx'
+import QuickCapture from './components/QuickCapture.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -450,6 +451,9 @@ export default function App() {
           />
         </>
       )}
+
+      {/* Quick Capture FAB */}
+      <QuickCapture onCreated={() => {}} />
 
       {/* Modals */}
       {showSync && <SyncModal onClose={() => setShowSync(false)} />}

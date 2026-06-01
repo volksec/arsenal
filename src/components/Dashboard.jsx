@@ -1,7 +1,26 @@
-import { LayoutDashboard, Target, Bug, ShieldAlert, Trophy, Clock, ArrowRight } from 'lucide-react'
+import { LayoutDashboard, Target, Bug, ShieldAlert, Trophy, Clock, ArrowRight, AlertTriangle } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { SEVERITY, STATUS, formatDate } from '../lib/utils.js'
+
+const SEV_SCORE  = { critical: 10, high: 6, medium: 3, low: 1, info: 0.25 }
+const STAT_MULT  = { open: 1, confirmed: 1, triaging: 0.8, reported: 0.5, resolved: 0, duplicate: 0, wont_fix: 0.1 }
+
+function targetRiskScore(findings) {
+  return findings.reduce((sum, f) => {
+    const sev = SEV_SCORE[f.severity] ?? 1
+    const mult = STAT_MULT[f.status] ?? 1
+    return sum + sev * mult
+  }, 0)
+}
+
+function riskLabel(score) {
+  if (score >= 50) return { label: 'Crítico', cls: 'text-red-400' }
+  if (score >= 20) return { label: 'Alto',    cls: 'text-orange-400' }
+  if (score >= 8)  return { label: 'Médio',   cls: 'text-yellow-400' }
+  if (score > 0)   return { label: 'Baixo',   cls: 'text-blue-400' }
+  return                  { label: 'Limpo',   cls: 'text-green-400' }
+}
 
 function StatCard({ icon: Icon, label, value, accent = 'text-cyber-accent' }) {
   return (
@@ -36,6 +55,17 @@ export default function Dashboard({ onNavigate }) {
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
     .slice(0, 6)
 
+  // Target risk scores
+  const targetRisks = targets.map(t => {
+    const tf = findings.filter(f => f.targetId === t.id || f.targetName === t.name)
+    const score = targetRiskScore(tf)
+    return { ...t, score, risk: riskLabel(score), count: tf.length }
+  }).sort((a, b) => b.score - a.score).slice(0, 6)
+
+  // Overdue SLA
+  const today = new Date(); today.setHours(0,0,0,0)
+  const overdue = findings.filter(f => f.dueDate && new Date(f.dueDate) < today && f.status !== 'resolved')
+
   return (
     <>
       <PageHeader
@@ -44,6 +74,16 @@ export default function Dashboard({ onNavigate }) {
         subtitle="Visão geral do seu pipeline de bug bounty e pentest"
       />
 
+      {overdue.length > 0 && (
+        <div className="mb-4 card p-3 border-red-500/30 bg-red-500/5 flex items-center gap-2">
+          <AlertTriangle size={14} className="text-red-400 shrink-0" />
+          <span className="text-sm text-red-400 font-medium">{overdue.length} finding{overdue.length !== 1 ? 's' : ''} com SLA vencido</span>
+          <button onClick={() => onNavigate('findings')} className="ml-auto text-xs text-red-400/70 hover:text-red-400 underline">
+            Ver findings →
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatCard icon={Target} label="Alvos ativos" value={stats.targets} />
         <StatCard icon={Bug} label="Findings totais" value={stats.findings} />
@@ -51,7 +91,7 @@ export default function Dashboard({ onNavigate }) {
         <StatCard icon={Trophy} label="Resolvidos" value={stats.resolved} accent="text-cyber-success" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         <div className="card p-5 lg:col-span-2">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm uppercase tracking-wider text-slate-400 font-semibold">Findings recentes</h2>
@@ -102,6 +142,40 @@ export default function Dashboard({ onNavigate }) {
           </div>
         </div>
       </div>
+
+      {/* Target Risk Scoring */}
+      {targetRisks.length > 0 && (
+        <div className="card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm uppercase tracking-wider text-slate-400 font-semibold">Risk Score por alvo</h2>
+            <button onClick={() => onNavigate('targets')} className="btn-ghost text-xs">Ver alvos <ArrowRight size={14} /></button>
+          </div>
+          <div className="space-y-2">
+            {targetRisks.map(t => {
+              const maxScore = targetRisks[0]?.score || 1
+              const pct = Math.min(100, Math.round((t.score / maxScore) * 100))
+              return (
+                <div key={t.id} className="flex items-center gap-3">
+                  <div className="w-36 truncate text-xs text-slate-300 shrink-0">{t.name}</div>
+                  <div className="flex-1 h-2 bg-cyber-panel rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        t.risk.cls.includes('red') ? 'bg-red-500/70' :
+                        t.risk.cls.includes('orange') ? 'bg-orange-500/70' :
+                        t.risk.cls.includes('yellow') ? 'bg-yellow-500/70' :
+                        t.risk.cls.includes('blue') ? 'bg-blue-500/70' : 'bg-green-500/50'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span className={`text-[10px] font-medium w-14 text-right shrink-0 ${t.risk.cls}`}>{t.risk.label}</span>
+                  <span className="text-[10px] text-slate-600 w-16 text-right shrink-0">{t.count} finding{t.count !== 1 ? 's' : ''}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </>
   )
 }
