@@ -853,6 +853,92 @@ function RiskMatrix({ findings, onEdit }) {
   )
 }
 
+// ── Kanban Board ──────────────────────────────────────────────────────────────
+
+const KANBAN_COLS = [
+  { id: 'open',      label: 'Open' },
+  { id: 'triaging',  label: 'Triaging' },
+  { id: 'confirmed', label: 'Confirmed' },
+  { id: 'reported',  label: 'Reported' },
+  { id: 'resolved',  label: 'Resolved' },
+  { id: 'wont_fix',  label: "Won't Fix / Dup" },
+]
+
+function KanbanBoard({ findings, onEdit, onStatusChange }) {
+  const byStatus = {}
+  KANBAN_COLS.forEach(c => { byStatus[c.id] = [] })
+  findings.forEach(f => {
+    const key = f.status === 'duplicate' ? 'wont_fix' : (f.status || 'open')
+    if (byStatus[key]) byStatus[key].push(f)
+    else byStatus['open'].push(f)
+  })
+
+  const colHeaderCls = {
+    open:      'border-slate-600/40 bg-slate-700/20',
+    triaging:  'border-yellow-600/30 bg-yellow-600/10',
+    confirmed: 'border-red-600/30 bg-red-600/10',
+    reported:  'border-blue-600/30 bg-blue-600/10',
+    resolved:  'border-green-600/30 bg-green-600/10',
+    wont_fix:  'border-slate-600/30 bg-slate-700/10',
+  }
+
+  return (
+    <div className="flex gap-3 overflow-x-auto pb-2">
+      {KANBAN_COLS.map(col => {
+        const cards = byStatus[col.id] ?? []
+        return (
+          <div key={col.id} className="flex-shrink-0 w-56">
+            <div className={`flex items-center justify-between px-3 py-2 rounded-t-md border-b-0 border ${colHeaderCls[col.id]}`}>
+              <span className="text-xs font-semibold text-slate-300">{col.label}</span>
+              <span className="text-[10px] text-slate-500 bg-cyber-panel rounded-full px-1.5 py-0.5">{cards.length}</span>
+            </div>
+            <div className={`space-y-2 p-2 rounded-b-md border border-t-0 ${colHeaderCls[col.id]} min-h-[120px]`}>
+              {cards.map(f => (
+                <div
+                  key={f.id}
+                  className="bg-cyber-card border border-cyber-border rounded-md p-2.5 cursor-pointer hover:border-cyber-accent/40 transition-colors group"
+                  onClick={() => onEdit(f)}
+                >
+                  <div className="flex items-start justify-between gap-1 mb-1.5">
+                    <span className={'badge text-[9px] ' + (SEVERITY[f.severity]?.cls ?? '')}>
+                      {SEVERITY[f.severity]?.label ?? f.severity}
+                    </span>
+                    {f.scope && (
+                      <span className="text-[9px] text-slate-600">{f.scope}</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-200 leading-snug line-clamp-2 group-hover:text-cyber-accent transition-colors">{f.title}</p>
+                  {f.targetName && (
+                    <p className="text-[10px] text-slate-600 mt-1 truncate">{f.targetName}</p>
+                  )}
+                  {f.dueDate && (() => {
+                    const s = getSlaStatus(f.dueDate)
+                    return s !== 'none' ? (
+                      <span className={`inline-block mt-1 text-[9px] px-1 py-0.5 rounded border ${SLA_META[s].cls}`}>{SLA_META[s].label}</span>
+                    ) : null
+                  })()}
+                  <div className="flex gap-1 mt-1.5 flex-wrap">
+                    {KANBAN_COLS.filter(c => c.id !== col.id && c.id !== 'wont_fix').slice(0, 3).map(target => (
+                      <button
+                        key={target.id}
+                        onClick={e => { e.stopPropagation(); onStatusChange(f.id, target.id) }}
+                        className="text-[9px] text-slate-600 hover:text-cyber-accent transition-colors"
+                        title={`Mover para ${target.label}`}
+                      >
+                        → {target.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── Main Findings component ───────────────────────────────────────────────────
 
 export default function Findings({ activeProject = 'all' }) {
@@ -1091,13 +1177,14 @@ export default function Findings({ activeProject = 'all' }) {
             <span className="text-xs text-slate-500 whitespace-nowrap">{filtered.length} itens</span>
             <div className="ml-auto flex gap-1">
               {[
-                { id: 'table',  icon: '⊞' },
-                { id: 'matrix', icon: '⊟' },
+                { id: 'table',  icon: '⊞', title: 'Tabela' },
+                { id: 'kanban', icon: '▥',  title: 'Kanban' },
+                { id: 'matrix', icon: '⊟', title: 'Risk Matrix' },
               ].map(v => (
                 <button
                   key={v.id}
                   onClick={() => setViewMode(v.id)}
-                  title={v.id === 'table' ? 'Tabela' : 'Risk Matrix'}
+                  title={v.title}
                   className={`text-xs px-1.5 py-0.5 rounded transition-colors ${viewMode === v.id ? 'text-cyber-accent' : 'text-slate-600 hover:text-slate-400'}`}
                 >
                   {v.icon}
@@ -1119,6 +1206,15 @@ export default function Findings({ activeProject = 'all' }) {
         <RiskMatrix
           findings={filtered}
           onEdit={f => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [], compliance: f.compliance ?? [] })}
+        />
+      ) : viewMode === 'kanban' ? (
+        <KanbanBoard
+          findings={filtered}
+          onEdit={f => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [], compliance: f.compliance ?? [] })}
+          onStatusChange={(id, status) => {
+            const now = new Date().toISOString()
+            setFindings(prev => prev.map(f => f.id === id ? { ...f, status, updatedAt: now } : f))
+          }}
         />
       ) : (
         <div className="card overflow-hidden">

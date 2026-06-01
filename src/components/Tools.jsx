@@ -20,6 +20,7 @@ import WordlistGenerator from './tools/WordlistGenerator.jsx'
 import FindingTemplates from './tools/FindingTemplates.jsx'
 import WhoisDns from './tools/WhoisDns.jsx'
 import CveSearch from './tools/CveSearch.jsx'
+import PayloadFuzzer from './tools/PayloadFuzzer.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -39,6 +40,7 @@ const TABS = [
   { id: 'templates',  label: 'Finding Templates' },
   { id: 'whoisdns',   label: 'WHOIS / DNS' },
   { id: 'cvesearch',  label: 'CVE Search (NVD)' },
+  { id: 'payloadfuzzer', label: 'Payload Fuzzer' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -88,6 +90,7 @@ export default function Tools() {
       {tab === 'templates'   && <FindingTemplates />}
       {tab === 'whoisdns'    && <WhoisDns />}
       {tab === 'cvesearch'   && <CveSearch />}
+      {tab === 'payloadfuzzer' && <PayloadFuzzer />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>

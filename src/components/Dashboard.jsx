@@ -143,6 +143,36 @@ export default function Dashboard({ onNavigate }) {
         </div>
       </div>
 
+      {/* Severity Distribution */}
+      {findings.length > 0 && (
+        <div className="card p-5 mb-4">
+          <h2 className="text-sm uppercase tracking-wider text-slate-400 font-semibold mb-3">Distribuição de Severidade</h2>
+          <div className="space-y-2">
+            {[
+              { key: 'critical', label: 'Critical', bar: 'bg-red-500/70',    text: 'text-red-400' },
+              { key: 'high',     label: 'High',     bar: 'bg-orange-500/70', text: 'text-orange-400' },
+              { key: 'medium',   label: 'Medium',   bar: 'bg-yellow-500/70', text: 'text-yellow-400' },
+              { key: 'low',      label: 'Low',      bar: 'bg-blue-500/70',   text: 'text-blue-400' },
+              { key: 'info',     label: 'Info',     bar: 'bg-slate-500/60',  text: 'text-slate-400' },
+            ].map(({ key, label, bar, text }) => {
+              const n = findings.filter(f => f.severity === key).length
+              const pct = findings.length > 0 ? Math.round((n / findings.length) * 100) : 0
+              if (n === 0) return null
+              return (
+                <div key={key} className="flex items-center gap-3">
+                  <div className={`w-16 text-xs font-medium shrink-0 text-right ${text}`}>{label}</div>
+                  <div className="flex-1 h-2 bg-cyber-panel rounded-full overflow-hidden">
+                    <div className={`h-full rounded-full transition-all ${bar}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="w-10 text-right text-[10px] text-slate-500 shrink-0">{n}</div>
+                  <div className="w-9 text-right text-[10px] text-slate-600 shrink-0">{pct}%</div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Target Risk Scoring */}
       {targetRisks.length > 0 && (
         <div className="card p-5">
