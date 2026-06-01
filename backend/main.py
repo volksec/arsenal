@@ -709,6 +709,108 @@ async def graphql_introspect(
         raise HTTPException(502, detail=f"GraphQL request failed: {str(exc)[:200]}")
 
 
+class HttpReplayRequest(BaseModel):
+    raw_request: str
+    base_url: str = ""
+    follow_redirects: bool = False
+    timeout_s: int = 15
+
+
+@app.post("/api/tools/http-replay")
+async def http_replay(
+    req: HttpReplayRequest, _: UserInDB = Depends(get_current_user)
+) -> dict:
+    """Parse a raw HTTP request text and replay it. SSRF-protected."""
+    import ipaddress
+    import socket
+    import time
+    from urllib.parse import urlparse, urljoin
+
+    raw = req.raw_request.replace("\r\n", "\n")
+    lines = raw.split("\n")
+    if not lines:
+        raise HTTPException(400, detail="Empty request")
+
+    # Parse request line
+    parts = lines[0].split(" ")
+    if len(parts) < 2:
+        raise HTTPException(400, detail="Invalid request line")
+    method = parts[0].upper()
+    path = parts[1]
+
+    # Parse headers
+    headers: dict[str, str] = {}
+    body_lines: list[str] = []
+    in_body = False
+    host = ""
+    for line in lines[1:]:
+        if in_body:
+            body_lines.append(line)
+        elif line == "":
+            in_body = True
+        else:
+            if ":" in line:
+                k, _, v = line.partition(":")
+                headers[k.strip()] = v.strip()
+                if k.strip().lower() == "host":
+                    host = v.strip()
+
+    # Build URL
+    if path.startswith("http://") or path.startswith("https://"):
+        url = path
+    elif req.base_url:
+        url = urljoin(req.base_url.rstrip("/") + "/", path.lstrip("/"))
+    elif host:
+        scheme = "https" if "443" in host or headers.get("X-Forwarded-Proto", "") == "https" else "http"
+        url = f"{scheme}://{host}{path}"
+    else:
+        raise HTTPException(400, detail="Cannot determine target URL — provide base_url or Host header")
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, detail="Only http/https allowed")
+    try:
+        ip_str = socket.gethostbyname(parsed.hostname or "")
+        addr = ipaddress.ip_address(ip_str)
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+            raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed (SSRF protection)")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
+    body_str = "\n".join(body_lines).strip()
+    body_bytes = body_str.encode() if body_str else None
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=req.timeout_s)
+        start = time.monotonic()
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.request(
+                method, url,
+                headers={k: v for k, v in headers.items() if k.lower() != "content-length"},
+                data=body_bytes,
+                allow_redirects=req.follow_redirects,
+                ssl=False,
+            ) as resp:
+                elapsed_ms = round((time.monotonic() - start) * 1000)
+                resp_body = await resp.read()
+                resp_text = resp_body.decode("utf-8", errors="replace")[:50_000]
+                resp_headers = dict(resp.headers)
+                return {
+                    "status": resp.status,
+                    "reason": resp.reason,
+                    "headers": resp_headers,
+                    "body": resp_text,
+                    "elapsed_ms": elapsed_ms,
+                    "url": str(resp.url),
+                }
+    except asyncio.TimeoutError:
+        raise HTTPException(504, detail=f"Request timed out after {req.timeout_s}s")
+    except Exception as exc:
+        raise HTTPException(502, detail=f"Request failed: {str(exc)[:300]}")
+
+
 @reports_router.get("/{target}/commands")
 async def report_commands(
     target: str, _: UserInDB = Depends(get_current_user)

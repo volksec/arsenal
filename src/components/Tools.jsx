@@ -15,6 +15,8 @@ import AsnLookup from './tools/AsnLookup.jsx'
 import GraphQLDiscovery from './tools/GraphQLDiscovery.jsx'
 import CodeReview from './tools/CodeReview.jsx'
 import TechDetector from './tools/TechDetector.jsx'
+import HttpReplayer from './tools/HttpReplayer.jsx'
+import WordlistGenerator from './tools/WordlistGenerator.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -29,6 +31,8 @@ const TABS = [
   { id: 'graphql',   label: 'GraphQL Discovery' },
   { id: 'codereview',label: 'Code Review (AI)' },
   { id: 'techdetect',label: 'Tech Detector' },
+  { id: 'httpreplay', label: 'HTTP Replayer' },
+  { id: 'wordlist',   label: 'Wordlist Generator' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -73,6 +77,8 @@ export default function Tools() {
       {tab === 'graphql'    && <GraphQLDiscovery />}
       {tab === 'codereview' && <CodeReview />}
       {tab === 'techdetect' && <TechDetector />}
+      {tab === 'httpreplay'  && <HttpReplayer />}
+      {tab === 'wordlist'    && <WordlistGenerator />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>

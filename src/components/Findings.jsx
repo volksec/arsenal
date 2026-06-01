@@ -124,6 +124,7 @@ const emptyForm = {
   references: '',
   pocImages: [],
   notes: '',
+  comments: [],
   createdAt: '',
   updatedAt: '',
 }
@@ -922,7 +923,7 @@ export default function Findings({ activeProject = 'all' }) {
                   <FindingRow
                     key={f.id}
                     finding={f}
-                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [] })}
+                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [] })}
                     onRemove={() => remove(f.id)}
                   />
                 ))}
@@ -1154,6 +1155,79 @@ function OcrSection({ pocImages, onInsertText }) {
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
+function CommentsTab({ comments, onUpdate }) {
+  const [text, setText] = useState('')
+
+  function addComment() {
+    if (!text.trim()) return
+    const comment = {
+      id: Date.now().toString(),
+      text: text.trim(),
+      author: 'me',
+      createdAt: new Date().toISOString(),
+    }
+    onUpdate([...comments, comment])
+    setText('')
+  }
+
+  function removeComment(id) {
+    onUpdate(comments.filter(c => c.id !== id))
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      addComment()
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Comment list */}
+      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+        {comments.length === 0 && (
+          <div className="text-xs text-slate-600 text-center py-6">Sem comentários ainda</div>
+        )}
+        {comments.map(c => (
+          <div key={c.id} className="bg-cyber-panel/50 rounded-md p-3 group">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                <Clock size={9} />
+                {new Date(c.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+              </span>
+              <button
+                onClick={() => removeComment(c.id)}
+                className="opacity-0 group-hover:opacity-100 text-slate-600 hover:text-red-400 transition-all"
+              >
+                <Trash2 size={10} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 whitespace-pre-wrap break-words">{c.text}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Add comment */}
+      <div className="space-y-2">
+        <textarea
+          className="input w-full text-sm resize-none min-h-[80px]"
+          placeholder="Adicionar comentário… (Ctrl+Enter para enviar)"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={handleKey}
+        />
+        <button
+          onClick={addComment}
+          disabled={!text.trim()}
+          className="btn-primary text-xs flex items-center gap-1.5 disabled:opacity-50"
+        >
+          <Send size={12} /> Comentar
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
   const [activeTab, setActiveTab]   = useState('basic')
   const [showNistAll, setShowNistAll] = useState(false)
@@ -1221,11 +1295,14 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
   const cwes      = editing.cwes      ?? []
   const pocImages = editing.pocImages ?? []
 
+  const comments = editing.comments ?? []
+
   const tabs = [
     { id: 'basic',     label: 'Básico' },
     { id: 'technical', label: 'Técnico' },
     { id: 'evidence',  label: `Evidências${pocImages.length ? ` (${pocImages.length})` : ''}` },
     { id: 'notes',     label: 'Notas' },
+    { id: 'comments',  label: `Comentários${comments.length ? ` (${comments.length})` : ''}` },
   ]
 
   return (
@@ -1542,6 +1619,11 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                 />
               </div>
             </div>
+          )}
+
+          {/* ── Tab: Comentários ── */}
+          {activeTab === 'comments' && (
+            <CommentsTab comments={comments} onUpdate={c => upd({ comments: c })} />
           )}
         </div>
 

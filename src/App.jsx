@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -39,6 +39,7 @@ import ExecutiveDashboard from './components/ExecutiveDashboard.jsx'
 import AttackSurfaceMap from './components/AttackSurfaceMap.jsx'
 import VulnTimeline from './components/VulnTimeline.jsx'
 import Vault from './components/Vault.jsx'
+import Notes from './components/Notes.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -56,6 +57,7 @@ const NAV_OFFLINE = [
   { id: 'attackmap',  label: 'Attack Map', icon: Network },
   { id: 'timeline',   label: 'Timeline',   icon: Clock },
   { id: 'vault',      label: 'Vault',      icon: KeyRound },
+  { id: 'notes',      label: 'Notes',      icon: StickyNote },
 ]
 
 const NAV_BACKEND = [
@@ -369,6 +371,7 @@ export default function App() {
           {view === 'attackmap'  && <AttackSurfaceMap activeProject={activeProject} />}
           {view === 'timeline'   && <VulnTimeline activeProject={activeProject} />}
           {view === 'vault'      && <Vault />}
+          {view === 'notes'      && <Notes />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (

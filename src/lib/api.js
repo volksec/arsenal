@@ -588,6 +588,10 @@ async function sysreptorSync(data) {
   return request('POST', '/api/sysreptor/sync', data);
 }
 
+async function httpReplay(raw_request, base_url = '', follow_redirects = false, timeout_s = 15) {
+  return request('POST', '/api/tools/http-replay', { raw_request, base_url, follow_redirects, timeout_s });
+}
+
 export const api = {
   setToken,
   clearToken,
@@ -694,4 +698,5 @@ export const api = {
   defectdojoExport,
   splunkPush,
   elasticPush,
+  httpReplay,
 };
