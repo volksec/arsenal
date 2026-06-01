@@ -31,6 +31,9 @@ import FindingHistory from './tools/FindingHistory.jsx'
 import BulkExport from './tools/BulkExport.jsx'
 import MitreAttack from './tools/MitreAttack.jsx'
 import MethodologyChecklists from './tools/MethodologyChecklists.jsx'
+import CredentialTracker from './tools/CredentialTracker.jsx'
+import EvidenceManager from './tools/EvidenceManager.jsx'
+import AttackPathBuilder from './tools/AttackPathBuilder.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -61,6 +64,9 @@ const TABS = [
   { id: 'export', label: 'Bulk Export' },
   { id: 'mitre', label: 'MITRE ATT&CK' },
   { id: 'methodology', label: 'Methodology Checklists' },
+  { id: 'credentials', label: 'Credential Tracker' },
+  { id: 'evidence', label: 'Evidence Manager' },
+  { id: 'attackpath', label: 'Attack Path Builder' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -121,6 +127,9 @@ export default function Tools() {
       {tab === 'export' && <BulkExport />}
       {tab === 'mitre' && <MitreAttack />}
       {tab === 'methodology' && <MethodologyChecklists />}
+      {tab === 'credentials' && <CredentialTracker />}
+      {tab === 'evidence' && <EvidenceManager />}
+      {tab === 'attackpath' && <AttackPathBuilder />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
