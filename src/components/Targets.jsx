@@ -7,6 +7,27 @@ import { uid, formatDate } from '../lib/utils.js'
 const PLATFORMS = ['HackerOne', 'Bugcrowd', 'Intigriti', 'YesWeHack', 'Synack', 'Self-hosted', 'Private', 'Other']
 const STATUSES  = ['Active', 'Paused', 'Archived']
 
+const PHASES = [
+  { id: 'recon',   label: 'Recon' },
+  { id: 'enum',    label: 'Enum' },
+  { id: 'exploit', label: 'Exploit' },
+  { id: 'post',    label: 'Post' },
+  { id: 'report',  label: 'Report' },
+]
+const PHASE_STATUS = ['not_started', 'in_progress', 'done']
+const PHASE_CLS = {
+  not_started: 'bg-slate-700/40 border-slate-600/30',
+  in_progress: 'bg-yellow-500/20 border-yellow-500/30',
+  done:        'bg-green-500/25 border-green-500/30',
+}
+const PHASE_DOT = {
+  not_started: 'bg-slate-600',
+  in_progress: 'bg-yellow-400',
+  done:        'bg-green-400',
+}
+
+const emptyPhases = { recon: 'not_started', enum: 'not_started', exploit: 'not_started', post: 'not_started', report: 'not_started' }
+
 const emptyForm = {
   id: '',
   name: '',
@@ -16,8 +37,34 @@ const emptyForm = {
   scopeIn: '',
   scopeOut: '',
   notes: '',
+  phases: emptyPhases,
   createdAt: '',
   updatedAt: ''
+}
+
+function PhaseBar({ phases = {} }) {
+  const p = { ...emptyPhases, ...phases }
+  const done = PHASES.filter(ph => p[ph.id] === 'done').length
+  const pct = Math.round((done / PHASES.length) * 100)
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-1">
+        {PHASES.map(ph => (
+          <div
+            key={ph.id}
+            title={`${ph.label}: ${p[ph.id].replace('_', ' ')}`}
+            className={`flex-1 h-1.5 rounded-full border transition-colors ${PHASE_CLS[p[ph.id]] || PHASE_CLS.not_started}`}
+          >
+            <div className={`h-full w-full rounded-full ${p[ph.id] === 'done' ? 'bg-green-400/80' : p[ph.id] === 'in_progress' ? 'bg-yellow-400/60' : ''}`} />
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between text-[9px] text-slate-600">
+        <span>{PHASES.map(ph => ph.label).join(' · ')}</span>
+        <span>{pct}% completo</span>
+      </div>
+    </div>
+  )
 }
 
 export default function Targets() {
@@ -36,7 +83,7 @@ export default function Targets() {
   }, [targets, query])
 
   function startNew() {
-    setEditing({ ...emptyForm })
+    setEditing({ ...emptyForm, phases: { ...emptyPhases } })
   }
 
   function save() {
@@ -132,10 +179,14 @@ export default function Targets() {
                 </div>
               )}
 
+              <div className="mb-2">
+                <PhaseBar phases={t.phases} />
+              </div>
+
               <div className="flex items-center justify-between border-t border-cyber-border pt-2 mt-2">
                 <span className="text-[10px] text-slate-500">Atualizado {formatDate(t.updatedAt)}</span>
                 <div className="flex items-center gap-1">
-                  <button onClick={() => setEditing({ ...t })} className="btn-ghost text-xs"><Edit3 size={13} /></button>
+                  <button onClick={() => setEditing({ ...emptyForm, ...t, phases: { ...emptyPhases, ...(t.phases || {}) } })} className="btn-ghost text-xs"><Edit3 size={13} /></button>
                   <button onClick={() => remove(t.id)} className="btn-ghost text-xs text-red-400 hover:bg-red-500/10"><Trash2 size={13} /></button>
                 </div>
               </div>
@@ -178,6 +229,30 @@ export default function Targets() {
             <div className="md:col-span-2">
               <label className="label">Notas</label>
               <textarea className="input min-h-[100px]" value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} placeholder="Política de disclosure, regras especiais, contatos..." />
+            </div>
+            <div className="md:col-span-2">
+              <label className="label">Fases do Pentest</label>
+              <div className="grid grid-cols-5 gap-2">
+                {PHASES.map(ph => {
+                  const cur = (editing.phases || {})[ph.id] || 'not_started'
+                  const next = { not_started: 'in_progress', in_progress: 'done', done: 'not_started' }[cur]
+                  return (
+                    <button
+                      key={ph.id}
+                      type="button"
+                      onClick={() => setEditing(prev => ({ ...prev, phases: { ...emptyPhases, ...(prev.phases || {}), [ph.id]: next } }))}
+                      className={`flex flex-col items-center gap-1.5 p-2 rounded-md border text-xs transition-colors ${PHASE_CLS[cur]}`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full ${PHASE_DOT[cur]}`} />
+                      <span className="text-slate-300 font-medium">{ph.label}</span>
+                      <span className="text-[9px] text-slate-500 capitalize">{cur.replace('_', ' ')}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-2">
+                <PhaseBar phases={editing.phases} />
+              </div>
             </div>
           </div>
           <div className="flex justify-end gap-2 mt-5">

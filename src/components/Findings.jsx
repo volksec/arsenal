@@ -63,6 +63,19 @@ const ENVIRONMENTS = [
   { value: 'internal',label: 'Interno' },
 ]
 
+const OWASP_TOP10 = [
+  { id: 'A01:2021', label: 'A01 — Broken Access Control' },
+  { id: 'A02:2021', label: 'A02 — Cryptographic Failures' },
+  { id: 'A03:2021', label: 'A03 — Injection' },
+  { id: 'A04:2021', label: 'A04 — Insecure Design' },
+  { id: 'A05:2021', label: 'A05 — Security Misconfiguration' },
+  { id: 'A06:2021', label: 'A06 — Vulnerable & Outdated Components' },
+  { id: 'A07:2021', label: 'A07 — Identification & Authentication Failures' },
+  { id: 'A08:2021', label: 'A08 — Software & Data Integrity Failures' },
+  { id: 'A09:2021', label: 'A09 — Security Logging & Monitoring Failures' },
+  { id: 'A10:2021', label: 'A10 — SSRF' },
+]
+
 // CWE common options for datalist
 const COMMON_CWES = [
   'CWE-79', 'CWE-89', 'CWE-22', 'CWE-78', 'CWE-200', 'CWE-352',
@@ -128,6 +141,7 @@ const emptyForm = {
   retests: [],
   dueDate: '',
   likelihood: '',
+  compliance: [],
   createdAt: '',
   updatedAt: '',
 }
@@ -855,6 +869,7 @@ export default function Findings({ activeProject = 'all' }) {
   const [triageError, setTriageError]   = useState('')
   const [selected, setSelected]         = useState(new Set())
   const [slaFilter, setSlaFilter]       = useState('all')
+  const [complianceFilter, setComplianceFilter] = useState('all')
   const [viewMode, setViewMode]         = useState('table')
 
   const activeProjectObj = useMemo(() =>
@@ -873,6 +888,7 @@ export default function Findings({ activeProject = 'all' }) {
         if (slaFilter === 'has_sla' && sla === 'none') return false
         else if (slaFilter !== 'has_sla' && sla !== slaFilter) return false
       }
+      if (complianceFilter !== 'all' && !(f.compliance ?? []).includes(complianceFilter)) return false
       if (!q) return true
       const cveStr = (f.cves ?? []).join(' ')
       const cweStr = (f.cwes ?? []).join(' ')
@@ -882,7 +898,6 @@ export default function Findings({ activeProject = 'all' }) {
         cveStr, cweStr,
       ].some(v => (v || '').toLowerCase().includes(q))
     }).sort((a, b) => {
-      // Overdue items float to top
       const slaA = getSlaStatus(a.dueDate)
       const slaB = getSlaStatus(b.dueDate)
       const slaPrio = { overdue: 0, due_soon: 1, ok: 2, none: 3 }
@@ -892,7 +907,7 @@ export default function Findings({ activeProject = 'all' }) {
       if (sb !== sa) return sb - sa
       return (b.updatedAt || '').localeCompare(a.updatedAt || '')
     })
-  }, [findings, query, severityFilter, statusFilter, scopeFilter, slaFilter, activeProject])
+  }, [findings, query, severityFilter, statusFilter, scopeFilter, slaFilter, complianceFilter, activeProject])
 
   function startNew() {
     setEditing({ ...emptyForm, project_id: activeProject !== 'all' ? activeProject : '' })
@@ -1030,7 +1045,7 @@ export default function Findings({ activeProject = 'all' }) {
       {/* Filter bar */}
       <div className="card p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3 relative">
+          <div className="md:col-span-2 relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               className="input pl-9"
@@ -1057,13 +1072,19 @@ export default function Findings({ activeProject = 'all' }) {
               {SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </div>
-          <div className="md:col-span-2">
-            <select className="input" value={slaFilter} onChange={e => setSlaFilter(e.target.value)}>
+          <div className="md:col-span-1">
+            <select className="input text-xs" value={slaFilter} onChange={e => setSlaFilter(e.target.value)}>
               <option value="all">SLA: todos</option>
               <option value="overdue">Overdue</option>
-              <option value="due_soon">Due soon (≤3d)</option>
+              <option value="due_soon">Due soon</option>
               <option value="ok">On track</option>
               <option value="has_sla">Com SLA</option>
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <select className="input text-xs" value={complianceFilter} onChange={e => setComplianceFilter(e.target.value)}>
+              <option value="all">OWASP: todos</option>
+              {OWASP_TOP10.map(o => <option key={o.id} value={o.id}>{o.id}</option>)}
             </select>
           </div>
           <div className="md:col-span-1 flex items-center gap-2">
@@ -1097,7 +1118,7 @@ export default function Findings({ activeProject = 'all' }) {
       ) : viewMode === 'matrix' ? (
         <RiskMatrix
           findings={filtered}
-          onEdit={f => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [] })}
+          onEdit={f => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [], compliance: f.compliance ?? [] })}
         />
       ) : (
         <div className="card overflow-hidden">
@@ -1162,7 +1183,7 @@ export default function Findings({ activeProject = 'all' }) {
                     finding={f}
                     selected={selected.has(f.id)}
                     onToggleSelect={() => toggleSelect(f.id)}
-                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [] })}
+                    onEdit={() => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [], compliance: f.compliance ?? [] })}
                     onRemove={() => remove(f.id)}
                   />
                 ))}
@@ -1179,6 +1200,7 @@ export default function Findings({ activeProject = 'all' }) {
           targets={targets}
           onClose={() => setEditing(null)}
           onSave={save}
+          allFindings={findings}
         />
       )}
     </>
@@ -1582,7 +1604,7 @@ function CommentsTab({ comments, onUpdate }) {
   )
 }
 
-function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
+function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindings = [] }) {
   const [activeTab, setActiveTab]   = useState('basic')
   const [showNistAll, setShowNistAll] = useState(false)
   const [triaging, setTriaging]     = useState(false)
@@ -1731,6 +1753,24 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                   placeholder="Ex.: Stored XSS no campo de comentário"
                   autoFocus
                 />
+                {(() => {
+                  if (!editing.title || editing.title.length < 6) return null
+                  const q = editing.title.toLowerCase()
+                  const dupes = allFindings.filter(f =>
+                    f.id !== editing.id &&
+                    f.title.toLowerCase().includes(q.slice(0, 20)) ||
+                    (f.id !== editing.id && q.includes(f.title.toLowerCase().slice(0, 20)) && f.title.length > 5)
+                  ).slice(0, 3)
+                  if (!dupes.length) return null
+                  return (
+                    <div className="mt-1 p-2 rounded border border-yellow-600/30 bg-yellow-600/5 text-[10px] text-yellow-400/80 space-y-0.5">
+                      <div className="font-medium flex items-center gap-1"><AlertTriangle size={9} /> Possível duplicata:</div>
+                      {dupes.map(d => (
+                        <div key={d.id} className="truncate text-yellow-400/60">· {d.title}</div>
+                      ))}
+                    </div>
+                  )
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1963,6 +2003,33 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                   onChange={e => upd({ references: e.target.value })}
                   placeholder="OWASP Top 10, PortSwigger, CVE-YYYY-NNNN, RFC..."
                 />
+              </div>
+
+              <div>
+                <label className="label">Compliance / OWASP Top 10 2021</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {OWASP_TOP10.map(o => {
+                    const selected = (editing.compliance ?? []).includes(o.id)
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => {
+                          const cur = editing.compliance ?? []
+                          upd({ compliance: selected ? cur.filter(x => x !== o.id) : [...cur, o.id] })
+                        }}
+                        className={`text-[10px] px-2 py-1 rounded border transition-colors ${selected ? 'border-cyber-accent/50 bg-cyber-accent/10 text-cyber-accent' : 'border-cyber-border text-slate-500 hover:text-slate-300'}`}
+                      >
+                        {o.id}
+                      </button>
+                    )
+                  })}
+                </div>
+                {(editing.compliance ?? []).length > 0 && (
+                  <div className="mt-1 text-[10px] text-slate-600">
+                    {(editing.compliance ?? []).map(id => OWASP_TOP10.find(o => o.id === id)?.label).filter(Boolean).join(' · ')}
+                  </div>
+                )}
               </div>
             </div>
           )}
