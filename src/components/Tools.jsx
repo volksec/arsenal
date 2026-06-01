@@ -21,6 +21,7 @@ import FindingTemplates from './tools/FindingTemplates.jsx'
 import WhoisDns from './tools/WhoisDns.jsx'
 import CveSearch from './tools/CveSearch.jsx'
 import PayloadFuzzer from './tools/PayloadFuzzer.jsx'
+import FindingMerger from './tools/FindingMerger.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -41,6 +42,7 @@ const TABS = [
   { id: 'whoisdns',   label: 'WHOIS / DNS' },
   { id: 'cvesearch',  label: 'CVE Search (NVD)' },
   { id: 'payloadfuzzer', label: 'Payload Fuzzer' },
+  { id: 'findingmerger', label: 'Finding Merger' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -91,6 +93,7 @@ export default function Tools() {
       {tab === 'whoisdns'    && <WhoisDns />}
       {tab === 'cvesearch'   && <CveSearch />}
       {tab === 'payloadfuzzer' && <PayloadFuzzer />}
+      {tab === 'findingmerger' && <FindingMerger />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
