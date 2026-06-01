@@ -28,6 +28,9 @@ import RiskMatrix from './tools/RiskMatrix.jsx'
 import TimeTracker from './tools/TimeTracker.jsx'
 import HotspotAnalysis from './tools/HotspotAnalysis.jsx'
 import FindingHistory from './tools/FindingHistory.jsx'
+import BulkExport from './tools/BulkExport.jsx'
+import MitreAttack from './tools/MitreAttack.jsx'
+import MethodologyChecklists from './tools/MethodologyChecklists.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -55,6 +58,9 @@ const TABS = [
   { id: 'timetracker', label: 'Time Tracker' },
   { id: 'hotspots', label: 'Hotspot Analysis' },
   { id: 'history', label: 'Finding History' },
+  { id: 'export', label: 'Bulk Export' },
+  { id: 'mitre', label: 'MITRE ATT&CK' },
+  { id: 'methodology', label: 'Methodology Checklists' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -112,6 +118,9 @@ export default function Tools() {
       {tab === 'timetracker' && <TimeTracker />}
       {tab === 'hotspots' && <HotspotAnalysis />}
       {tab === 'history' && <FindingHistory />}
+      {tab === 'export' && <BulkExport />}
+      {tab === 'mitre' && <MitreAttack />}
+      {tab === 'methodology' && <MethodologyChecklists />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
