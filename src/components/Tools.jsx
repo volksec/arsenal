@@ -25,6 +25,7 @@ import FindingMerger from './tools/FindingMerger.jsx'
 import ReportGenerator from './tools/ReportGenerator.jsx'
 import ComplianceMapper from './tools/ComplianceMapper.jsx'
 import RiskMatrix from './tools/RiskMatrix.jsx'
+import TimeTracker from './tools/TimeTracker.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -49,6 +50,7 @@ const TABS = [
   { id: 'reportgen', label: 'Report Generator' },
   { id: 'compliance', label: 'Compliance Mapper' },
   { id: 'riskmatrix', label: 'Risk Matrix' },
+  { id: 'timetracker', label: 'Time Tracker' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -103,6 +105,7 @@ export default function Tools() {
       {tab === 'reportgen' && <ReportGenerator />}
       {tab === 'compliance' && <ComplianceMapper />}
       {tab === 'riskmatrix' && <RiskMatrix />}
+      {tab === 'timetracker' && <TimeTracker />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
