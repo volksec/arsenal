@@ -18,6 +18,7 @@ import TechDetector from './tools/TechDetector.jsx'
 import HttpReplayer from './tools/HttpReplayer.jsx'
 import WordlistGenerator from './tools/WordlistGenerator.jsx'
 import FindingTemplates from './tools/FindingTemplates.jsx'
+import WhoisDns from './tools/WhoisDns.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -35,6 +36,7 @@ const TABS = [
   { id: 'httpreplay', label: 'HTTP Replayer' },
   { id: 'wordlist',   label: 'Wordlist Generator' },
   { id: 'templates',  label: 'Finding Templates' },
+  { id: 'whoisdns',   label: 'WHOIS / DNS' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -82,6 +84,7 @@ export default function Tools() {
       {tab === 'httpreplay'  && <HttpReplayer />}
       {tab === 'wordlist'    && <WordlistGenerator />}
       {tab === 'templates'   && <FindingTemplates />}
+      {tab === 'whoisdns'    && <WhoisDns />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>

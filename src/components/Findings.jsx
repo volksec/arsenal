@@ -126,6 +126,8 @@ const emptyForm = {
   notes: '',
   comments: [],
   retests: [],
+  dueDate: '',
+  likelihood: '',
   createdAt: '',
   updatedAt: '',
 }
@@ -134,6 +136,23 @@ const emptyForm = {
 
 function scopeById(id) {
   return SCOPES.find(s => s.id === id) ?? SCOPES[0]
+}
+
+function getSlaStatus(dueDate) {
+  if (!dueDate) return 'none'
+  const today = new Date(); today.setHours(0,0,0,0)
+  const due = new Date(dueDate)
+  const diffDays = Math.ceil((due - today) / 86400000)
+  if (diffDays < 0) return 'overdue'
+  if (diffDays <= 3) return 'due_soon'
+  return 'ok'
+}
+
+const SLA_META = {
+  overdue:  { label: 'Overdue',   cls: 'text-red-400 bg-red-500/10 border-red-500/30' },
+  due_soon: { label: 'Due soon',  cls: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/30' },
+  ok:       { label: 'On track',  cls: 'text-green-400 bg-green-500/10 border-green-500/30' },
+  none:     { label: '',          cls: '' },
 }
 
 function estimateLocalStorageBytes() {
@@ -726,6 +745,100 @@ function SiemExportMenu({ findings }) {
   )
 }
 
+// ── Risk Matrix ───────────────────────────────────────────────────────────────
+
+const LIKELIHOOD_LABELS = ['', 'Muito baixa', 'Baixa', 'Média', 'Alta', 'Muito alta']
+const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info']
+
+function riskLevel(sev, likelihood) {
+  const sevScore = { critical: 5, high: 4, medium: 3, low: 2, info: 1 }[sev] ?? 1
+  const l = Number(likelihood) || 1
+  const score = sevScore * l
+  if (score >= 20) return 'bg-red-600/70'
+  if (score >= 12) return 'bg-orange-500/60'
+  if (score >= 6)  return 'bg-yellow-500/50'
+  if (score >= 3)  return 'bg-blue-500/40'
+  return 'bg-slate-600/30'
+}
+
+function RiskMatrix({ findings, onEdit }) {
+  const noLikelihood = findings.filter(f => !f.likelihood).length
+
+  return (
+    <div className="space-y-3">
+      {noLikelihood > 0 && (
+        <div className="card p-3 text-xs text-yellow-400/80 border-yellow-500/20 bg-yellow-500/5">
+          {noLikelihood} finding{noLikelihood !== 1 ? 's' : ''} sem likelihood definido — aparece na coluna 1 (Muito baixa). Edite cada finding para definir.
+        </div>
+      )}
+      <div className="card overflow-auto">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className="text-xs text-slate-600 font-normal p-2 text-right w-24">Impact ↓ / Likelihood →</th>
+              {LIKELIHOOD_LABELS.slice(1).map((l, i) => (
+                <th key={i} className="text-[10px] text-slate-500 font-normal p-2 text-center w-32">{i+1}. {l}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {SEV_ORDER.map(sev => {
+              const sevFindings = findings.filter(f => f.severity === sev)
+              return (
+                <tr key={sev} className="border-t border-cyber-border/30">
+                  <td className="p-2 text-right">
+                    <span className={'badge text-[10px] ' + (SEVERITY[sev]?.cls ?? '')}>{SEVERITY[sev]?.label ?? sev}</span>
+                  </td>
+                  {[1,2,3,4,5].map(l => {
+                    const cell = sevFindings.filter(f => (Number(f.likelihood) || 1) === l)
+                    return (
+                      <td key={l} className={`p-1 text-center ${riskLevel(sev, l)}`}>
+                        {cell.length === 0 ? (
+                          <span className="text-slate-700 text-xs">—</span>
+                        ) : (
+                          <div className="flex flex-col gap-0.5 items-center">
+                            {cell.slice(0, 3).map(f => (
+                              <button
+                                key={f.id}
+                                onClick={() => onEdit(f)}
+                                className="text-[10px] bg-cyber-card/80 hover:bg-cyber-card border border-cyber-border rounded px-1 py-0.5 text-slate-200 truncate max-w-[110px] transition-colors"
+                                title={f.title}
+                              >
+                                {f.title}
+                              </button>
+                            ))}
+                            {cell.length > 3 && (
+                              <span className="text-[10px] text-slate-500">+{cell.length - 3} mais</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {/* Legend */}
+        <div className="px-4 py-2 border-t border-cyber-border flex gap-4 flex-wrap">
+          {[
+            { cls: 'bg-red-600/70',    label: 'Crítico' },
+            { cls: 'bg-orange-500/60', label: 'Alto' },
+            { cls: 'bg-yellow-500/50', label: 'Médio' },
+            { cls: 'bg-blue-500/40',   label: 'Baixo' },
+            { cls: 'bg-slate-600/30',  label: 'Info' },
+          ].map(({ cls, label }) => (
+            <span key={label} className="flex items-center gap-1.5 text-[10px] text-slate-500">
+              <span className={`inline-block w-3 h-3 rounded-sm ${cls}`} />{label}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Main Findings component ───────────────────────────────────────────────────
 
 export default function Findings({ activeProject = 'all' }) {
@@ -741,6 +854,8 @@ export default function Findings({ activeProject = 'all' }) {
   const [triaging, setTriaging]         = useState(false)
   const [triageError, setTriageError]   = useState('')
   const [selected, setSelected]         = useState(new Set())
+  const [slaFilter, setSlaFilter]       = useState('all')
+  const [viewMode, setViewMode]         = useState('table')
 
   const activeProjectObj = useMemo(() =>
     projects.find(p => p.id === activeProject) || null
@@ -753,6 +868,11 @@ export default function Findings({ activeProject = 'all' }) {
       if (severityFilter !== 'all' && f.severity !== severityFilter) return false
       if (statusFilter   !== 'all' && f.status   !== statusFilter)   return false
       if (scopeFilter    !== 'all' && f.scope     !== scopeFilter)    return false
+      if (slaFilter !== 'all') {
+        const sla = getSlaStatus(f.dueDate)
+        if (slaFilter === 'has_sla' && sla === 'none') return false
+        else if (slaFilter !== 'has_sla' && sla !== slaFilter) return false
+      }
       if (!q) return true
       const cveStr = (f.cves ?? []).join(' ')
       const cweStr = (f.cwes ?? []).join(' ')
@@ -762,12 +882,17 @@ export default function Findings({ activeProject = 'all' }) {
         cveStr, cweStr,
       ].some(v => (v || '').toLowerCase().includes(q))
     }).sort((a, b) => {
+      // Overdue items float to top
+      const slaA = getSlaStatus(a.dueDate)
+      const slaB = getSlaStatus(b.dueDate)
+      const slaPrio = { overdue: 0, due_soon: 1, ok: 2, none: 3 }
+      if (slaPrio[slaA] !== slaPrio[slaB]) return slaPrio[slaA] - slaPrio[slaB]
       const sa = SEVERITY[a.severity]?.score ?? 0
       const sb = SEVERITY[b.severity]?.score ?? 0
       if (sb !== sa) return sb - sa
       return (b.updatedAt || '').localeCompare(a.updatedAt || '')
     })
-  }, [findings, query, severityFilter, statusFilter, scopeFilter, activeProject])
+  }, [findings, query, severityFilter, statusFilter, scopeFilter, slaFilter, activeProject])
 
   function startNew() {
     setEditing({ ...emptyForm, project_id: activeProject !== 'all' ? activeProject : '' })
@@ -905,7 +1030,7 @@ export default function Findings({ activeProject = 'all' }) {
       {/* Filter bar */}
       <div className="card p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-4 relative">
+          <div className="md:col-span-3 relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               className="input pl-9"
@@ -932,19 +1057,48 @@ export default function Findings({ activeProject = 'all' }) {
               {SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </div>
-          <div className="md:col-span-2 flex items-center">
-            <span className="text-xs text-slate-500">{filtered.length} resultado{filtered.length !== 1 ? 's' : ''}</span>
+          <div className="md:col-span-2">
+            <select className="input" value={slaFilter} onChange={e => setSlaFilter(e.target.value)}>
+              <option value="all">SLA: todos</option>
+              <option value="overdue">Overdue</option>
+              <option value="due_soon">Due soon (≤3d)</option>
+              <option value="ok">On track</option>
+              <option value="has_sla">Com SLA</option>
+            </select>
+          </div>
+          <div className="md:col-span-1 flex items-center gap-2">
+            <span className="text-xs text-slate-500 whitespace-nowrap">{filtered.length} itens</span>
+            <div className="ml-auto flex gap-1">
+              {[
+                { id: 'table',  icon: '⊞' },
+                { id: 'matrix', icon: '⊟' },
+              ].map(v => (
+                <button
+                  key={v.id}
+                  onClick={() => setViewMode(v.id)}
+                  title={v.id === 'table' ? 'Tabela' : 'Risk Matrix'}
+                  className={`text-xs px-1.5 py-0.5 rounded transition-colors ${viewMode === v.id ? 'text-cyber-accent' : 'text-slate-600 hover:text-slate-400'}`}
+                >
+                  {v.icon}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Table */}
+      {/* Table / Matrix */}
       {filtered.length === 0 ? (
         <div className="card p-10 text-center text-slate-400">
           {findings.length === 0
             ? 'Nenhum finding registrado. Comece adicionando suas descobertas.'
             : 'Nenhum finding corresponde aos filtros.'}
         </div>
+      ) : viewMode === 'matrix' ? (
+        <RiskMatrix
+          findings={filtered}
+          onEdit={f => setEditing({ ...emptyForm, ...f, cves: f.cves ?? [], cwes: f.cwes ?? [], pocImages: f.pocImages ?? [], comments: f.comments ?? [], retests: f.retests ?? [] })}
+        />
       ) : (
         <div className="card overflow-hidden">
           {/* Bulk action bar */}
@@ -1093,7 +1247,17 @@ function FindingRow({ finding: f, onEdit, onRemove, selected, onToggleSelect }) 
           {STATUS[f.status]?.label ?? f.status}
         </span>
       </td>
-      <td className="px-4 py-3 text-xs text-slate-500">{formatDate(f.updatedAt)}</td>
+      <td className="px-4 py-3 text-xs text-slate-500">
+        <div>{formatDate(f.updatedAt)}</div>
+        {f.dueDate && (() => {
+          const s = getSlaStatus(f.dueDate)
+          return s !== 'none' ? (
+            <span className={`inline-block mt-0.5 text-[10px] px-1 py-0.5 rounded border ${SLA_META[s].cls}`}>
+              {s === 'overdue' ? '⚠ ' : ''}{SLA_META[s].label}
+            </span>
+          ) : null
+        })()}
+      </td>
       <td className="px-4 py-3 text-right whitespace-nowrap">
         <button onClick={onEdit}   className="btn-ghost p-1.5 text-xs"><Edit3 size={13} /></button>
         <button onClick={onRemove} className="btn-ghost p-1.5 text-xs text-red-400 hover:bg-red-500/10"><Trash2 size={13} /></button>
@@ -1684,6 +1848,31 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave }) {
                   onChange={e => upd({ impact: e.target.value })}
                   placeholder="Qual o impacto de negócio / técnico desta vulnerabilidade?"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label flex items-center gap-1">SLA / Prazo de correção <span className="text-slate-600 font-normal">(opcional)</span></label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={editing.dueDate || ''}
+                    onChange={e => upd({ dueDate: e.target.value })}
+                  />
+                  {editing.dueDate && (() => {
+                    const s = getSlaStatus(editing.dueDate)
+                    return s !== 'none' ? (
+                      <span className={`inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded border ${SLA_META[s].cls}`}>{SLA_META[s].label}</span>
+                    ) : null
+                  })()}
+                </div>
+                <div>
+                  <label className="label">Likelihood (1-5) <span className="text-slate-600 font-normal">— para Risk Matrix</span></label>
+                  <select className="input" value={editing.likelihood || ''} onChange={e => upd({ likelihood: e.target.value })}>
+                    <option value="">— Não definido —</option>
+                    {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} — {LIKELIHOOD_LABELS[n]}</option>)}
+                  </select>
+                </div>
               </div>
             </div>
           )}

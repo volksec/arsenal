@@ -592,6 +592,10 @@ async function httpReplay(raw_request, base_url = '', follow_redirects = false, 
   return request('POST', '/api/tools/http-replay', { raw_request, base_url, follow_redirects, timeout_s });
 }
 
+async function whoisLookup(query) {
+  return request('POST', '/api/tools/whois', { query });
+}
+
 export const api = {
   setToken,
   clearToken,
@@ -699,4 +703,5 @@ export const api = {
   splunkPush,
   elasticPush,
   httpReplay,
+  whoisLookup,
 };

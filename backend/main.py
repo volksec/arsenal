@@ -811,6 +811,55 @@ async def http_replay(
         raise HTTPException(502, detail=f"Request failed: {str(exc)[:300]}")
 
 
+class WhoisRequest(BaseModel):
+    query: str  # domain or IP
+
+
+@app.post("/api/tools/whois")
+async def whois_lookup(req: WhoisRequest, _: UserInDB = Depends(get_current_user)) -> dict:
+    """Raw WHOIS query via socket — IANA bootstrap then follow referral server."""
+    import socket as _sock
+
+    query = req.query.strip().lower()
+    if not query:
+        raise HTTPException(400, detail="query required")
+
+    def _raw_whois(target: str, server: str) -> str:
+        try:
+            s = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+            s.settimeout(10)
+            s.connect((server, 43))
+            s.sendall((target + "\r\n").encode())
+            buf = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+            s.close()
+            return buf.decode("utf-8", errors="replace")
+        except Exception as exc:
+            raise HTTPException(502, detail=f"WHOIS to {server} failed: {exc}")
+
+    loop = asyncio.get_event_loop()
+
+    # First hit IANA to find the authoritative WHOIS server
+    iana_raw = await loop.run_in_executor(None, _raw_whois, query, "whois.iana.org")
+
+    referral_server: str | None = None
+    for line in iana_raw.splitlines():
+        lower = line.lower()
+        if lower.startswith("refer:") or lower.startswith("whois:"):
+            referral_server = line.split(":", 1)[1].strip()
+            break
+
+    if referral_server and referral_server != "whois.iana.org":
+        registrar_raw = await loop.run_in_executor(None, _raw_whois, query, referral_server)
+        return {"raw": registrar_raw, "server": referral_server, "iana_raw": iana_raw}
+
+    return {"raw": iana_raw, "server": "whois.iana.org", "iana_raw": ""}
+
+
 @reports_router.get("/{target}/commands")
 async def report_commands(
     target: str, _: UserInDB = Depends(get_current_user)
