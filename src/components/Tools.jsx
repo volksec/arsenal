@@ -27,6 +27,7 @@ import ComplianceMapper from './tools/ComplianceMapper.jsx'
 import RiskMatrix from './tools/RiskMatrix.jsx'
 import TimeTracker from './tools/TimeTracker.jsx'
 import HotspotAnalysis from './tools/HotspotAnalysis.jsx'
+import FindingHistory from './tools/FindingHistory.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -53,6 +54,7 @@ const TABS = [
   { id: 'riskmatrix', label: 'Risk Matrix' },
   { id: 'timetracker', label: 'Time Tracker' },
   { id: 'hotspots', label: 'Hotspot Analysis' },
+  { id: 'history', label: 'Finding History' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -109,6 +111,7 @@ export default function Tools() {
       {tab === 'riskmatrix' && <RiskMatrix />}
       {tab === 'timetracker' && <TimeTracker />}
       {tab === 'hotspots' && <HotspotAnalysis />}
+      {tab === 'history' && <FindingHistory />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
