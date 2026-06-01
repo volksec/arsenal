@@ -24,6 +24,7 @@ import PayloadFuzzer from './tools/PayloadFuzzer.jsx'
 import FindingMerger from './tools/FindingMerger.jsx'
 import ReportGenerator from './tools/ReportGenerator.jsx'
 import ComplianceMapper from './tools/ComplianceMapper.jsx'
+import RiskMatrix from './tools/RiskMatrix.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -47,6 +48,7 @@ const TABS = [
   { id: 'findingmerger', label: 'Finding Merger' },
   { id: 'reportgen', label: 'Report Generator' },
   { id: 'compliance', label: 'Compliance Mapper' },
+  { id: 'riskmatrix', label: 'Risk Matrix' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -100,6 +102,7 @@ export default function Tools() {
       {tab === 'findingmerger' && <FindingMerger />}
       {tab === 'reportgen' && <ReportGenerator />}
       {tab === 'compliance' && <ComplianceMapper />}
+      {tab === 'riskmatrix' && <RiskMatrix />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
