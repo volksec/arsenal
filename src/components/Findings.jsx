@@ -1514,6 +1514,18 @@ export default function Findings({ activeProject = 'all' }) {
                   <option value="" disabled>Severity →</option>
                   {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
+                <input
+                  type="date"
+                  className="input text-xs py-1 px-2 h-auto"
+                  onChange={e => {
+                    if (e.target.value) {
+                      const now = new Date().toISOString()
+                      setFindings(prev => prev.map(f => selected.has(f.id) ? { ...f, dueDate: e.target.value, updatedAt: now } : f))
+                      e.target.value = ''
+                    }
+                  }}
+                  title="Definir prazo de retest para selecionados"
+                />
                 <button onClick={bulkExport} className="btn-ghost text-xs py-1 px-2 flex items-center gap-1">
                   <Copy size={11} /> Export JSON
                 </button>
