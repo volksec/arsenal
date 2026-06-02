@@ -178,12 +178,15 @@ function SubdomainsTab({ target }) {
       .finally(() => setLoading(false));
   }, [target]);
 
+  // Backend returns { subdomains: [...], count: N }
+  const allSubs = data?.subdomains || data?.lines || [];
+
   const filtered = useMemo(() => {
-    if (!data?.lines) return [];
-    if (!search.trim()) return data.lines;
+    if (!allSubs.length) return [];
+    if (!search.trim()) return allSubs;
     const q = search.toLowerCase();
-    return data.lines.filter((l) => l.toLowerCase().includes(q));
-  }, [data, search]);
+    return allSubs.filter((l) => l.toLowerCase().includes(q));
+  }, [allSubs, search]);
 
   function downloadTxt() {
     const blob = new Blob([filtered.join('\n')], { type: 'text/plain' });
@@ -197,7 +200,7 @@ function SubdomainsTab({ target }) {
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} />;
-  if (!data?.lines?.length) return <EmptyState message="No subdomains found." />;
+  if (!allSubs.length) return <EmptyState message="No subdomains found." />;
 
   return (
     <div className="space-y-3">
@@ -244,28 +247,45 @@ function LiveHostsTab({ target }) {
       .finally(() => setLoading(false));
   }, [target]);
 
-  // HTTPX lines may be raw strings or objects — handle both
+  // Backend returns { hosts: [...], count: N }
+  // httpx output format: "https://host.com [200] [Title Here] [tech1,tech2]"
+  const allHosts = data?.hosts || data?.lines || [];
+
   const rows = useMemo(() => {
-    if (!data?.lines) return [];
-    return data.lines
+    if (!allHosts.length) return [];
+    return allHosts
       .filter((l) => l)
       .map((line) => {
         if (typeof line === 'object') return line;
-        // Try to parse JSON line
+        // Try JSON first (httpx -json mode)
         try { return JSON.parse(line); } catch (_) {}
-        // Raw string
-        return { url: line };
+        // Parse httpx text format: URL [status] [title] [tech1,tech2]
+        const ansi = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+        const clean = line.replace(ansi, '').trim();
+        const urlMatch = clean.match(/^(https?:\/\/[^\s[]+)/);
+        const url = urlMatch ? urlMatch[1] : clean;
+        const brackets = [...clean.matchAll(/\[([^\]]*)\]/g)].map(m => m[1]);
+        const statusCode = brackets.find(b => /^\d{3}$/.test(b.trim()));
+        const techBracket = brackets.find(b => b.includes(',') || brackets.indexOf(b) >= 2);
+        const titleBracket = brackets.find(b => b !== statusCode && b !== techBracket && b.length > 0);
+        return {
+          url,
+          status_code: statusCode ? parseInt(statusCode) : null,
+          title: titleBracket || null,
+          tech: techBracket ? techBracket.split(',').map(t => t.trim()).filter(Boolean) : [],
+          raw: clean,
+        };
       })
       .filter((r) => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
         return JSON.stringify(r).toLowerCase().includes(q);
       });
-  }, [data, search]);
+  }, [allHosts, search]);
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} />;
-  if (!data?.lines?.length) return <EmptyState message="No live hosts found." />;
+  if (!allHosts.length) return <EmptyState message="No live hosts found." />;
 
   return (
     <div className="space-y-3">

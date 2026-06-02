@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -41,6 +41,7 @@ import VulnTimeline from './components/VulnTimeline.jsx'
 import Vault from './components/Vault.jsx'
 import Notes from './components/Notes.jsx'
 import QuickCapture from './components/QuickCapture.jsx'
+import OsintGraph from './components/OsintGraph.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -59,6 +60,7 @@ const NAV_OFFLINE = [
   { id: 'timeline',   label: 'Timeline',   icon: Clock },
   { id: 'vault',      label: 'Vault',      icon: KeyRound },
   { id: 'notes',      label: 'Notes',      icon: StickyNote },
+  { id: 'osintgraph', label: 'OSINT Graph', icon: Share2 },
 ]
 
 const NAV_BACKEND = [
@@ -373,6 +375,7 @@ export default function App() {
           {view === 'timeline'   && <VulnTimeline activeProject={activeProject} />}
           {view === 'vault'      && <Vault />}
           {view === 'notes'      && <Notes />}
+          {view === 'osintgraph' && <OsintGraph />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (
