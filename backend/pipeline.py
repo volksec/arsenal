@@ -16,6 +16,35 @@ from typing import Any, Callable, Coroutine, Optional
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
+# Inject tool directories into PATH at import time so shutil.which() finds them
+# ---------------------------------------------------------------------------
+def _inject_tool_paths() -> None:
+    extra = []
+    # Go-installed tools (~\go\bin or $GOPATH/bin)
+    for candidate in [
+        os.path.expanduser("~/go/bin"),
+        os.path.join(os.environ.get("GOPATH", ""), "bin"),
+        os.path.join(os.environ.get("USERPROFILE", ""), "go", "bin"),
+    ]:
+        if candidate and os.path.isdir(candidate):
+            extra.append(candidate)
+    # Nmap on Windows
+    for candidate in [
+        r"C:\Program Files (x86)\Nmap",
+        r"C:\Program Files\Nmap",
+    ]:
+        if os.path.isdir(candidate):
+            extra.append(candidate)
+    if extra:
+        current = os.environ.get("PATH", "")
+        additions = [p for p in extra if p not in current]
+        if additions:
+            os.environ["PATH"] = os.pathsep.join(additions) + os.pathsep + current
+            logger.debug("Injected tool paths: %s", additions)
+
+_inject_tool_paths()
+
+# ---------------------------------------------------------------------------
 # Pipeline configuration
 # ---------------------------------------------------------------------------
 
@@ -189,7 +218,7 @@ async def run_subdomain_enum(
     sf_out = os.path.join(outdir, "subs_subfinder.txt")
     await _run_sub_tool(
         "subfinder",
-        ["subfinder", "-d", target, "-o", sf_out, "-silent"],
+        ["subfinder", "-d", target, "-o", sf_out, "-silent", "-duc"],
         sf_out,
     )
     if cancel_flag.get(job_id):
@@ -269,15 +298,33 @@ async def run_dns_probe(
         _write_lines(subs_file, [target, f"www.{target}"])
 
     if _tool("dnsx"):
+        # Write to a temp file first, then strip ANSI + keep only hostnames
+        resolved_raw = resolved_file + ".raw"
         rc, stdout, stderr = await run_tool(
-            ["dnsx", "-l", subs_file, "-o", resolved_file, "-silent", "-resp"],
+            ["dnsx", "-l", subs_file, "-o", resolved_raw, "-silent", "-nc"],
             outdir,
             600,
             log_fn,
             cancel_flag,
             job_id,
         )
-        if rc == 0:
+        if os.path.exists(resolved_raw):
+            ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+            raw_lines = _read_lines(resolved_raw)
+            # dnsx output lines: "hostname" or "hostname [A] [ip]" — take first field
+            clean = []
+            for line in raw_lines:
+                line = ansi_escape.sub('', line).strip()
+                if line:
+                    host = line.split()[0].rstrip('.')
+                    if host and '.' in host:
+                        clean.append(host)
+            _write_lines(resolved_file, sorted(set(clean)))
+            try:
+                os.remove(resolved_raw)
+            except Exception:
+                pass
+        if rc == 0 or os.path.exists(resolved_file):
             resolved = _read_lines(resolved_file)
             log_fn(f"[dns_probe] dnsx resolved {len(resolved)} hosts", "INFO")
             return {"resolved": len(resolved)}
@@ -346,11 +393,13 @@ async def run_http_probe(
             "-l", resolved_file,
             "-o", httpx_file,
             "-title",
-            "-tech-detect",
-            "-status-code",
+            "-td",              # tech-detect (short form, more reliable)
+            "-sc",              # status-code (short form)
             "-silent",
-            "-follow-redirects",
+            "-nc",              # no color — prevent ANSI codes in output file
+            "-fr",              # follow-redirects (short form)
             "-timeout", "10",
+            "-duc",             # disable update check
         ],
         outdir,
         900,
@@ -360,6 +409,20 @@ async def run_http_probe(
     )
 
     live = _read_lines(httpx_file)
+    # Strip any remaining ANSI codes from output lines
+    _ansi = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+    live = [_ansi.sub('', l).strip() for l in live if l.strip()]
+    if live:
+        _write_lines(httpx_file, live)
+    elif os.path.exists(resolved_file):
+        # Fallback: if httpx produced no output (timeout/unreachable), use resolved hosts
+        # as http:// entries so downstream steps still have something to work with
+        resolved_hosts = _read_lines(resolved_file)
+        fallback = [f"http://{h}" if not h.startswith("http") else h for h in resolved_hosts if h]
+        if fallback:
+            _write_lines(httpx_file, fallback)
+            live = fallback
+            log_fn(f"[http_probe] httpx produced no output; using {len(live)} resolved hosts as fallback", "WARNING")
     log_fn(f"[http_probe] httpx found {len(live)} live hosts", "INFO")
     return {"live_hosts": len(live)}
 
@@ -547,15 +610,32 @@ async def run_vuln_nuclei(
 ) -> dict:
     httpx_file = os.path.join(outdir, "httpx.txt")
     nuclei_file = os.path.join(outdir, "nuclei.txt")
-    nuclei_json = os.path.join(outdir, "nuclei.json")
+    # Use JSONL export (one JSON object per line) — not -json-export which writes a JSON array
+    nuclei_jsonl = os.path.join(outdir, "nuclei.jsonl")
 
     if not _tool("nuclei"):
         log_fn("[vuln_nuclei] nuclei not found, skipping", "WARNING")
         return {"critical": 0, "high": 0, "medium": 0, "low": 0}
 
-    # Build target list
+    # Build target list: prefer httpx live hosts, fall back to direct target
     if os.path.exists(httpx_file) and _read_lines(httpx_file):
-        targets_flag = ["-l", httpx_file]
+        # Extract only the URL part (first field) in case httpx output has extra fields
+        raw_hosts = _read_lines(httpx_file)
+        clean_hosts = []
+        for line in raw_hosts:
+            # Strip ANSI escape codes
+            ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+            clean = ansi_escape.sub('', line).strip()
+            url = clean.split()[0] if clean.split() else clean
+            if url.startswith("http"):
+                clean_hosts.append(url)
+        if clean_hosts:
+            # Write clean URL list for nuclei
+            clean_hosts_file = os.path.join(outdir, "httpx_urls.txt")
+            _write_lines(clean_hosts_file, clean_hosts)
+            targets_flag = ["-l", clean_hosts_file]
+        else:
+            targets_flag = ["-u", f"https://{target}"]
     else:
         targets_flag = ["-u", f"https://{target}"]
 
@@ -567,11 +647,13 @@ async def run_vuln_nuclei(
             *targets_flag,
             "-severity", severity,
             "-o", nuclei_file,
-            "-json-export", nuclei_json,
+            "-jle", nuclei_jsonl,   # JSONL export: one JSON object per line
             "-silent",
+            "-nc",                  # no color
             "-no-interactsh",
             "-timeout", "10",
             "-retries", "1",
+            "-duc",                 # disable update check
         ],
         outdir,
         1800,
@@ -581,12 +663,12 @@ async def run_vuln_nuclei(
     )
 
     counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+    import json as _json
 
-    # Parse JSON output for counts
-    if os.path.exists(nuclei_json):
-        import json as _json
+    # Parse JSONL output (one JSON object per line)
+    if os.path.exists(nuclei_jsonl):
         try:
-            with open(nuclei_json, "r", encoding="utf-8") as f:
+            with open(nuclei_jsonl, "r", encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
@@ -599,9 +681,28 @@ async def run_vuln_nuclei(
                     except Exception:
                         pass
         except Exception as exc:
-            log_fn(f"[vuln_nuclei] Failed to parse nuclei.json: {exc}", "WARNING")
-    elif os.path.exists(nuclei_file):
-        # Parse text output: lines contain [severity]
+            log_fn(f"[vuln_nuclei] Failed to parse nuclei.jsonl: {exc}", "WARNING")
+
+    # Also keep a backward-compat JSON file (array format for report endpoint)
+    if counts and any(counts.values()):
+        try:
+            findings_list = []
+            if os.path.exists(nuclei_jsonl):
+                with open(nuclei_jsonl, "r", encoding="utf-8") as f:
+                    for line in f:
+                        try:
+                            findings_list.append(_json.loads(line.strip()))
+                        except Exception:
+                            pass
+            nuclei_json = os.path.join(outdir, "nuclei.json")
+            with open(nuclei_json, "w", encoding="utf-8") as f:
+                for entry in findings_list:
+                    f.write(_json.dumps(entry) + "\n")
+        except Exception:
+            pass
+
+    # Fallback: parse text output if JSONL empty
+    if not any(counts.values()) and os.path.exists(nuclei_file):
         for line in _read_lines(nuclei_file):
             m = re.search(r"\[(critical|high|medium|low|info)\]", line, re.I)
             if m:
@@ -710,7 +811,14 @@ async def run_nmap(
     if not re.match(r"^[\d,\-]+$", str(port_spec)):
         port_spec = default_ports
 
-    cmd = ["nmap", "-sV", "-T4", "--open", "-p", port_spec, "-oX", out_xml] + targets[:20]
+    # On Windows or without root, -sS (SYN scan) requires privileges; use -sT (TCP connect)
+    import sys as _sys
+    if _sys.platform == "win32" or os.geteuid() != 0 if hasattr(os, 'geteuid') else True:
+        scan_type = "-sT"
+    else:
+        scan_type = "-sV"
+
+    cmd = ["nmap", scan_type, "-T4", "--open", "-Pn", "-p", port_spec, "-oX", out_xml] + targets[:20]
 
     rc, stdout, stderr = await run_tool(cmd, nmap_dir, 600, log_fn, cancel_flag, job_id)
 
@@ -1224,7 +1332,8 @@ async def run_pipeline(
     from config import settings
 
     target = job.target
-    outdir = os.path.join(settings.DATA_DIR, target)
+    # Use absolute path so file args to subprocesses are unambiguous regardless of cwd
+    outdir = os.path.abspath(os.path.join(settings.DATA_DIR, target))
     os.makedirs(outdir, exist_ok=True)
 
     requested_steps: list[str] = job.config.get("steps", PIPELINE_STEPS)
