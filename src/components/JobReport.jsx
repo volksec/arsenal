@@ -4,7 +4,7 @@ import {
   Globe, Server, Shield, Camera, Terminal, LayoutDashboard,
   Copy, CheckCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   Filter, SortAsc, SortDesc, Search, ExternalLink, GitCompare,
-  Plus, Minus, Sparkles, Cloud, FileInput, Cpu,
+  Plus, Minus, Sparkles, Cloud, FileInput, Cpu, Share2,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
@@ -992,13 +992,82 @@ function EmptyState({ message }) {
 }
 
 // ── Main JobReport ────────────────────────────────────────────────────────────
-export default function JobReport({ target, onBack }) {
+function importToOsintGraph(target, subData, httpxData, nucleiData) {
+  const uid = () => `n_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
+  const nodes = [];
+  const edges = [];
+
+  // Root domain node
+  const rootId = uid();
+  nodes.push({ id: rootId, type: 'domain', label: target, notes: 'Auto Recon root target', x: 500, y: 300, pinned: true, createdAt: new Date().toISOString() });
+
+  // Subdomains
+  const subs = subData?.subdomains || subData?.lines || [];
+  subs.slice(0, 80).forEach((sub, i) => {
+    if (sub === target) return;
+    const angle = (i / Math.max(subs.length, 1)) * 2 * Math.PI;
+    const r = 250 + Math.random() * 80;
+    const nid = uid();
+    nodes.push({ id: nid, type: 'subdomain', label: sub, notes: '', x: 500 + Math.cos(angle) * r, y: 300 + Math.sin(angle) * r, pinned: false, createdAt: new Date().toISOString() });
+    edges.push({ id: uid(), source: rootId, target: nid, label: 'subdomain-of' });
+  });
+
+  // Live hosts → IP extraction
+  const ansiRe = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+  const hosts = httpxData?.hosts || httpxData?.lines || [];
+  const seenIps = new Set();
+  hosts.forEach(line => {
+    if (typeof line !== 'string') return;
+    const clean = line.replace(ansiRe, '').trim();
+    const urlM = clean.match(/^(https?:\/\/[^\s[]+)/);
+    if (!urlM) return;
+    const url = urlM[1];
+    // Find or create URL node
+    const angle = Math.random() * 2 * Math.PI;
+    const nid = uid();
+    nodes.push({ id: nid, type: 'url', label: url, notes: clean.replace(urlM[0], '').trim(), x: 500 + Math.cos(angle) * 400, y: 300 + Math.sin(angle) * 400, pinned: false, createdAt: new Date().toISOString() });
+    // Try linking to matching subdomain
+    const hostname = url.replace(/https?:\/\//, '').split('/')[0].split(':')[0];
+    const matchNode = nodes.find(n => n.label === hostname && n.type === 'subdomain');
+    edges.push({ id: uid(), source: matchNode?.id || rootId, target: nid, label: 'hosted-on' });
+  });
+
+  // Vulnerabilities
+  const findings = nucleiData?.findings || [];
+  findings.slice(0, 30).forEach(f => {
+    const angle = Math.random() * 2 * Math.PI;
+    const nid = uid();
+    nodes.push({ id: nid, type: 'vulnerability', label: f.name || f.template || 'Unknown', notes: `Severity: ${f.severity} | Host: ${f.host || '—'}`, x: 500 + Math.cos(angle) * 550, y: 300 + Math.sin(angle) * 550, pinned: false, createdAt: new Date().toISOString() });
+    const host = f.host || '';
+    const matchNode = nodes.find(n => n.type !== 'vulnerability' && host.includes(n.label));
+    edges.push({ id: uid(), source: matchNode?.id || rootId, target: nid, label: 'vulnerable' });
+  });
+
+  const investigation = {
+    id: uid(),
+    name: `Recon: ${target}`,
+    graph: { nodes, edges },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  // Write to localStorage
+  const existing = JSON.parse(localStorage.getItem('pa::osint-investigations') || '[]');
+  const updated = [investigation, ...existing.filter(i => i.name !== investigation.name)];
+  localStorage.setItem('pa::osint-investigations', JSON.stringify(updated));
+  localStorage.setItem('pa::osint-active', JSON.stringify(investigation.id));
+
+  return investigation;
+}
+
+export default function JobReport({ target, onBack, onNavigate }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [job, setJob] = useState(null);
   const [nucleiData, setNucleiData] = useState(null);
   const [subData, setSubData] = useState(null);
   const [httpxData, setHttpxData] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [importedToOsint, setImportedToOsint] = useState(false);
 
   useEffect(() => {
     // Load overview data
@@ -1045,14 +1114,31 @@ export default function JobReport({ target, onBack }) {
           <div className="h-4 w-px bg-cyber-border" />
           <h1 className="text-lg font-bold text-slate-100 font-mono">{target}</h1>
         </div>
-        <button
-          className="btn-primary flex items-center gap-2 text-sm"
-          onClick={handleExport}
-          disabled={exporting}
-        >
-          {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          Export JSON
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            className="flex items-center gap-2 text-sm px-3 py-1.5 border border-cyber-border rounded-lg text-slate-300 hover:border-cyber-accent/50 transition-colors"
+            onClick={() => {
+              importToOsintGraph(target, subData, httpxData, nucleiData);
+              setImportedToOsint(true);
+              setTimeout(() => setImportedToOsint(false), 3000);
+              if (onNavigate) setTimeout(() => onNavigate('osintgraph'), 300);
+            }}
+            title="Importar assets para o OSINT Graph"
+          >
+            {importedToOsint
+              ? <><CheckCircle className="w-4 h-4 text-green-400" /> Importado!</>
+              : <><Share2 className="w-4 h-4" /> OSINT Graph</>
+            }
+          </button>
+          <button
+            className="btn-primary flex items-center gap-2 text-sm"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            Export JSON
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}

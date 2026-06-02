@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2, Search, CalendarClock
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -42,6 +42,8 @@ import Vault from './components/Vault.jsx'
 import Notes from './components/Notes.jsx'
 import QuickCapture from './components/QuickCapture.jsx'
 import OsintGraph from './components/OsintGraph.jsx'
+import CommandPalette from './components/CommandPalette.jsx'
+import ScanScheduler from './components/ScanScheduler.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -60,7 +62,8 @@ const NAV_OFFLINE = [
   { id: 'timeline',   label: 'Timeline',   icon: Clock },
   { id: 'vault',      label: 'Vault',      icon: KeyRound },
   { id: 'notes',      label: 'Notes',      icon: StickyNote },
-  { id: 'osintgraph', label: 'OSINT Graph', icon: Share2 },
+  { id: 'osintgraph',   label: 'OSINT Graph',     icon: Share2 },
+  { id: 'scheduler',    label: 'Scan Scheduler',  icon: CalendarClock },
 ]
 
 const NAV_BACKEND = [
@@ -93,6 +96,7 @@ export default function App() {
   const [jobReportTarget, setJobReportTarget] = useState(null)
   const [liveLog, setLiveLog] = useState([])
   const [showAI, setShowAI] = useState(false)
+  const [showPalette, setShowPalette] = useState(false)
 
   // ── Backend connection check ─────────────────────────────────────────────
   const checkBackend = useCallback(async () => {
@@ -137,10 +141,22 @@ export default function App() {
 
   useEffect(() => {
     checkBackend()
-    // Recheck every 30s
     const t = setInterval(checkBackend, 30000)
     return () => clearInterval(t)
   }, [checkBackend])
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    function handleKbd(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault()
+        setShowPalette(p => !p)
+      }
+      if (e.key === 'Escape') setShowPalette(false)
+    }
+    window.addEventListener('keydown', handleKbd)
+    return () => window.removeEventListener('keydown', handleKbd)
+  }, [])
 
   // ── Auth handlers ────────────────────────────────────────────────────────
   function handleLogin(user) {
@@ -233,9 +249,17 @@ export default function App() {
             </div>
             <div className="min-w-0">
               <div className="font-semibold text-slate-100 tracking-tight leading-tight">PentestArsenal</div>
-              <div className="text-[9px] uppercase tracking-widest text-slate-500 leading-tight">v4.0 · VolkSec</div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-500 leading-tight">v5.0 · VolkSec</div>
             </div>
           </div>
+          <button
+            onClick={() => setShowPalette(true)}
+            className="mt-2.5 w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-cyber-bg border border-cyber-border text-slate-500 hover:border-cyber-accent/40 hover:text-slate-300 transition-colors text-xs"
+          >
+            <Search size={12} />
+            <span className="flex-1 text-left">Buscar...</span>
+            <kbd className="text-[9px] border border-slate-700 rounded px-1 py-0.5">⌘K</kbd>
+          </button>
         </div>
 
         {/* ── Active project strip (sticky top, conditional) ── */}
@@ -376,6 +400,7 @@ export default function App() {
           {view === 'vault'      && <Vault />}
           {view === 'notes'      && <Notes />}
           {view === 'osintgraph' && <OsintGraph />}
+          {view === 'scheduler'  && <ScanScheduler backendOnline={backendOnline} />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (
@@ -401,6 +426,7 @@ export default function App() {
               ? <JobReport
                   target={jobReportTarget}
                   onBack={() => setView('autorecon')}
+                  onNavigate={setView}
                 />
               : <BackendGate onLogin={() => setShowLogin(true)} />
           )}
@@ -457,6 +483,14 @@ export default function App() {
 
       {/* Quick Capture FAB */}
       <QuickCapture onCreated={() => {}} />
+
+      {/* Command Palette */}
+      {showPalette && (
+        <CommandPalette
+          onNavigate={(v) => { setView(v); setShowPalette(false) }}
+          onClose={() => setShowPalette(false)}
+        />
+      )}
 
       {/* Modals */}
       {showSync && <SyncModal onClose={() => setShowSync(false)} />}
