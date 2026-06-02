@@ -233,10 +233,10 @@ SMTP_PASS=app-password
 
 ### 🔜 Próximas versões
 
+- [x] **AI auto-triage em tempo real** — debounced (1.5s) ao digitar a descrição; sugere severidade, CWE, impacto e remediação; aceitar com 1 clique
+- [x] **Relatórios customizáveis por arrastar** — Report Builder drag-and-drop com 7 tipos de seção, presets, regeneração com dados vivos, export .md/.html, geração completa por IA
 - [ ] **SSO / SAML** — login via Okta, Azure AD, Google Workspace
 - [ ] **Burp Suite Extension** — plugin que envia findings diretamente do Burp
-- [ ] **AI auto-triage em tempo real** — severidade e CWE sugeridos ao colar descrição
-- [ ] **Relatórios customizáveis por arrastar** — builder drag-and-drop de seções
 
 ---
 

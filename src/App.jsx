@@ -45,6 +45,7 @@ import OsintGraph from './components/OsintGraph.jsx'
 import CommandPalette from './components/CommandPalette.jsx'
 import ScanScheduler from './components/ScanScheduler.jsx'
 import CollaborativeReport from './components/CollaborativeReport.jsx'
+import ReportBuilder from './components/ReportBuilder.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -65,7 +66,8 @@ const NAV_OFFLINE = [
   { id: 'notes',      label: 'Notes',      icon: StickyNote },
   { id: 'osintgraph',   label: 'OSINT Graph',     icon: Share2 },
   { id: 'scheduler',    label: 'Scan Scheduler',  icon: CalendarClock },
-  { id: 'collab',       label: 'Co-autoria',      icon: Users },
+  { id: 'collab',         label: 'Co-autoria',       icon: Users },
+  { id: 'reportbuilder', label: 'Report Builder',   icon: LayoutDashboard },
 ]
 
 const NAV_BACKEND = [
@@ -403,7 +405,8 @@ export default function App() {
           {view === 'notes'      && <Notes />}
           {view === 'osintgraph' && <OsintGraph />}
           {view === 'scheduler'  && <ScanScheduler backendOnline={backendOnline} />}
-          {view === 'collab'     && <CollaborativeReport backendOnline={backendOnline} currentUser={backendUser} />}
+          {view === 'collab'        && <CollaborativeReport backendOnline={backendOnline} currentUser={backendUser} />}
+          {view === 'reportbuilder' && <ReportBuilder />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (

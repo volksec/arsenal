@@ -2080,6 +2080,11 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
   const [ghLoading, setGhLoading]   = useState(false)
   const [ghResult, setGhResult]     = useState(null)  // { html_url, issue_number } | null
   const [ghError, setGhError]       = useState('')
+  // Auto-triage
+  const [autoSuggestion, setAutoSuggestion] = useState(null) // { severity, cwes, impact, remediation }
+  const [autoTriaging, setAutoTriaging]     = useState(false)
+  const autoTriageTimer                     = useRef(null)
+  const lastTriagedDesc                     = useRef('')
 
   async function createGithubIssue() {
     setGhLoading(true)
@@ -2108,6 +2113,42 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
 
   function upd(patch) {
     setEditing(prev => ({ ...prev, ...patch }))
+  }
+
+  // Auto-triage: debounced call when description reaches ≥40 chars
+  function scheduleAutoTriage(title, description) {
+    clearTimeout(autoTriageTimer.current)
+    if (!title || !description || description.length < 40) return
+    if (description === lastTriagedDesc.current) return
+    autoTriageTimer.current = setTimeout(async () => {
+      lastTriagedDesc.current = description
+      setAutoTriaging(true)
+      setAutoSuggestion(null)
+      try {
+        const result = await api.aiTriage(title, description, '', '')
+        if (!result.parse_error && result.severity) {
+          setAutoSuggestion({
+            severity:    result.severity,
+            cwes:        (result.cwe || []).filter(c => /^CWE-\d+$/i.test(c)),
+            impact:      result.impact || '',
+            remediation: result.remediation || '',
+            vuln_type:   result.vuln_type || '',
+          })
+        }
+      } catch { /* silent — triage is optional */ }
+      finally { setAutoTriaging(false) }
+    }, 1500)
+  }
+
+  function applyAutoSuggestion() {
+    if (!autoSuggestion) return
+    const patch = {}
+    patch.severity = autoSuggestion.severity
+    if (autoSuggestion.cwes.length && !editing.cwes?.length) patch.cwes = autoSuggestion.cwes
+    if (autoSuggestion.impact && !editing.impact) patch.impact = autoSuggestion.impact
+    if (autoSuggestion.remediation && !editing.remediation) patch.remediation = autoSuggestion.remediation
+    upd(patch)
+    setAutoSuggestion(null)
   }
 
   async function runTriage() {
@@ -2343,9 +2384,54 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
                 <textarea
                   className="input min-h-[90px]"
                   value={editing.description}
-                  onChange={e => upd({ description: e.target.value })}
+                  onChange={e => {
+                    upd({ description: e.target.value })
+                    scheduleAutoTriage(editing.title, e.target.value)
+                  }}
                   placeholder="Descreva a vulnerabilidade encontrada..."
                 />
+                {/* Auto-triage suggestion banner */}
+                {autoTriaging && (
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                    <span className="inline-block w-3 h-3 border-2 border-cyber-accent/40 border-t-cyber-accent rounded-full animate-spin" />
+                    IA analisando…
+                  </div>
+                )}
+                {autoSuggestion && !autoTriaging && (
+                  <div className="mt-2 p-3 rounded-lg border border-cyber-accent/30 bg-cyber-accent/5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-cyber-accent flex items-center gap-1.5">
+                        ✨ Sugestão IA
+                      </span>
+                      <button onClick={() => setAutoSuggestion(null)} className="text-slate-600 hover:text-slate-400 text-[10px]">✕</button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px]">
+                      <span className="text-slate-400">Severidade:</span>
+                      <span className={`font-bold ${
+                        autoSuggestion.severity === 'critical' ? 'text-red-400' :
+                        autoSuggestion.severity === 'high' ? 'text-orange-400' :
+                        autoSuggestion.severity === 'medium' ? 'text-yellow-400' :
+                        'text-blue-400'
+                      }`}>{autoSuggestion.severity}</span>
+                      {autoSuggestion.cwes.length > 0 && (
+                        <>
+                          <span className="text-slate-600">·</span>
+                          <span className="text-slate-400">CWE:</span>
+                          <span className="text-slate-300">{autoSuggestion.cwes.join(', ')}</span>
+                        </>
+                      )}
+                    </div>
+                    {autoSuggestion.vuln_type && (
+                      <div className="text-[11px] text-slate-500">Tipo: <span className="text-slate-300">{autoSuggestion.vuln_type}</span></div>
+                    )}
+                    <button
+                      onClick={applyAutoSuggestion}
+                      className="w-full text-[11px] py-1.5 rounded bg-cyber-accent/20 text-cyber-accent hover:bg-cyber-accent/30 transition-colors font-medium"
+                    >
+                      Aplicar sugestão
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
