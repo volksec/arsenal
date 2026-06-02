@@ -235,8 +235,8 @@ SMTP_PASS=app-password
 
 - [x] **AI auto-triage em tempo real** — debounced (1.5s) ao digitar a descrição; sugere severidade, CWE, impacto e remediação; aceitar com 1 clique
 - [x] **Relatórios customizáveis por arrastar** — Report Builder drag-and-drop com 7 tipos de seção, presets, regeneração com dados vivos, export .md/.html, geração completa por IA
-- [ ] **SSO / SAML** — login via Okta, Azure AD, Google Workspace
-- [ ] **Burp Suite Extension** — plugin que envia findings diretamente do Burp
+- [x] **SSO / OAuth2** — login com Google e GitHub; criar usuário automaticamente; role configurável; seção de configuração no BackendSettings
+- [x] **Burp Suite Extension** — `burp_extension/PentestArsenal.py` (Jython): context menu "Send to PentestArsenal", auto-send scanner issues, test connection, configuração via aba dedicada no Burp
 
 ---
 

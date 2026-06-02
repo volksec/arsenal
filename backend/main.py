@@ -684,13 +684,17 @@ async def graphql_introspect(
         raise HTTPException(400, detail="Only http/https URLs allowed")
     try:
         ip_str = socket.gethostbyname(parsed.hostname or "")
+    except Exception:
+        # DNS resolution failed — treat unresolvable hostnames as potentially internal (fail-closed)
+        raise HTTPException(400, detail="Cannot resolve hostname — may be internal (SSRF protection)")
+    try:
         addr = ipaddress.ip_address(ip_str)
         if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
             raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed")
     except HTTPException:
         raise
-    except Exception:
-        pass
+    except ValueError:
+        raise HTTPException(400, detail="Invalid resolved address")
 
     headers = {"Content-Type": "application/json"}
     if req.auth_header.strip():
@@ -771,13 +775,16 @@ async def http_replay(
         raise HTTPException(400, detail="Only http/https allowed")
     try:
         ip_str = socket.gethostbyname(parsed.hostname or "")
+    except Exception:
+        raise HTTPException(400, detail="Cannot resolve hostname — may be internal (SSRF protection)")
+    try:
         addr = ipaddress.ip_address(ip_str)
         if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
             raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed (SSRF protection)")
     except HTTPException:
         raise
-    except Exception:
-        pass
+    except ValueError:
+        raise HTTPException(400, detail="Invalid resolved address")
 
     body_str = "\n".join(body_lines).strip()
     body_bytes = body_str.encode() if body_str else None

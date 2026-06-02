@@ -41,6 +41,14 @@ class Settings(BaseSettings):
         "http://localhost:4173",
     ]
 
+    # SSO / OAuth2
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
+    # Role assigned to new SSO users (admin / pentester / viewer)
+    SSO_DEFAULT_ROLE: str = "pentester"
+
     # AI Assistant
     ANTHROPIC_API_KEY: str = ""
     AI_MODEL: str = "claude-haiku-4-5-20251001"

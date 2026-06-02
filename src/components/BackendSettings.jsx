@@ -113,6 +113,15 @@ export default function BackendSettings() {
   const [cleanup,     setCleanup]     = useState({});
   const [https,       setHttps]       = useState({});
 
+  // SSO / OAuth2
+  const [sso, setSso] = useState({
+    GOOGLE_CLIENT_ID: '',
+    GOOGLE_CLIENT_SECRET: '',
+    GITHUB_CLIENT_ID: '',
+    GITHUB_CLIENT_SECRET: '',
+    SSO_DEFAULT_ROLE: 'pentester',
+  });
+
   // Bug Programs section
   const [bugPrograms, setBugPrograms] = useState({
     HACKERONE_USERNAME: '',
@@ -517,6 +526,60 @@ export default function BackendSettings() {
             <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>Changes to HTTPS settings require a backend restart to take effect.</span>
           </div>
+        </div>
+      </Section>
+
+      {/* SSO / OAuth2 */}
+      <Section
+        icon={Lock}
+        title="SSO / OAuth2"
+        onSave={async () => {
+          setSavingSection('sso');
+          try {
+            await rawPut('/api/settings/', sso);
+            flash('SSO settings saved. Restart the backend to apply.');
+          } catch (err) { setError(err.message); }
+          finally { setSavingSection(''); }
+        }}
+        saving={savingSection === 'sso'}
+      >
+        <div className="flex items-start gap-2 bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 text-xs text-blue-400 mb-4">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>Configure as credenciais OAuth2 obtidas no console do provedor. O callback URL é <code className="font-mono bg-cyber-bg px-1 rounded">https://SEU_DOMINIO/api/auth/sso/google/callback</code> (ou <code className="font-mono bg-cyber-bg px-1 rounded">/github/callback</code>).</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Google Client ID">
+            <input className="input w-full font-mono" type="text"
+              value={sso.GOOGLE_CLIENT_ID}
+              onChange={e => setSso(p => ({ ...p, GOOGLE_CLIENT_ID: e.target.value }))}
+              placeholder="123456789-abc.apps.googleusercontent.com" autoComplete="off" />
+          </Field>
+          <Field label="Google Client Secret">
+            <input className="input w-full font-mono" type="password"
+              value={sso.GOOGLE_CLIENT_SECRET}
+              onChange={e => setSso(p => ({ ...p, GOOGLE_CLIENT_SECRET: e.target.value }))}
+              placeholder="GOCSPX-••••••••" autoComplete="new-password" />
+          </Field>
+          <Field label="GitHub Client ID">
+            <input className="input w-full font-mono" type="text"
+              value={sso.GITHUB_CLIENT_ID}
+              onChange={e => setSso(p => ({ ...p, GITHUB_CLIENT_ID: e.target.value }))}
+              placeholder="Ov23li••••••••••••" autoComplete="off" />
+          </Field>
+          <Field label="GitHub Client Secret">
+            <input className="input w-full font-mono" type="password"
+              value={sso.GITHUB_CLIENT_SECRET}
+              onChange={e => setSso(p => ({ ...p, GITHUB_CLIENT_SECRET: e.target.value }))}
+              placeholder="••••••••••••••••••••••••" autoComplete="new-password" />
+          </Field>
+          <Field label="Role padrão para novos usuários SSO">
+            <select className="input w-full" value={sso.SSO_DEFAULT_ROLE}
+              onChange={e => setSso(p => ({ ...p, SSO_DEFAULT_ROLE: e.target.value }))}>
+              <option value="viewer">Viewer (somente leitura)</option>
+              <option value="pentester">Pentester</option>
+              <option value="admin">Admin</option>
+            </select>
+          </Field>
         </div>
       </Section>
 

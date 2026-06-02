@@ -740,3 +740,183 @@ async def revoke_all_sessions(current_user: UserInDB = Depends(get_current_user)
         log_action("auth.session.revoke_all", current_user.username, details={"count": count})
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# SSO / OAuth2 — Google and GitHub
+# ---------------------------------------------------------------------------
+
+import hashlib
+import secrets
+from fastapi.responses import RedirectResponse
+
+_SSO_STATES: dict[str, str] = {}  # state -> provider
+
+_OAUTH_CONFIG = {
+    "google": {
+        "auth_url":    "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url":   "https://oauth2.googleapis.com/token",
+        "userinfo_url":"https://openidconnect.googleapis.com/v1/userinfo",
+        "scope":       "openid email profile",
+    },
+    "github": {
+        "auth_url":    "https://github.com/login/oauth/authorize",
+        "token_url":   "https://github.com/login/oauth/access_token",
+        "userinfo_url":"https://api.github.com/user",
+        "scope":       "user:email",
+    },
+}
+
+
+def _sso_client_id(provider: str) -> str:
+    return settings.GOOGLE_CLIENT_ID if provider == "google" else settings.GITHUB_CLIENT_ID
+
+
+def _sso_client_secret(provider: str) -> str:
+    return settings.GOOGLE_CLIENT_SECRET if provider == "google" else settings.GITHUB_CLIENT_SECRET
+
+
+def _sso_redirect_uri(provider: str, request: Request) -> str:
+    base = f"{request.url.scheme}://{request.url.netloc}"
+    return f"{base}/api/auth/sso/{provider}/callback"
+
+
+@auth_router.get("/sso/providers")
+async def sso_providers() -> dict:
+    """Return which SSO providers are configured."""
+    return {
+        "google": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "github": bool(settings.GITHUB_CLIENT_ID and settings.GITHUB_CLIENT_SECRET),
+    }
+
+
+@auth_router.get("/sso/{provider}")
+async def sso_start(provider: str, request: Request) -> RedirectResponse:
+    """Redirect user to the OAuth2 provider authorization page."""
+    if provider not in _OAUTH_CONFIG:
+        raise HTTPException(400, detail=f"Unknown SSO provider: {provider}")
+    if not _sso_client_id(provider):
+        raise HTTPException(400, detail=f"SSO provider '{provider}' is not configured")
+
+    cfg = _OAUTH_CONFIG[provider]
+    state = secrets.token_urlsafe(32)
+    _SSO_STATES[state] = provider
+
+    params = {
+        "client_id":     _sso_client_id(provider),
+        "redirect_uri":  _sso_redirect_uri(provider, request),
+        "response_type": "code",
+        "scope":         cfg["scope"],
+        "state":         state,
+    }
+    if provider == "google":
+        params["access_type"] = "online"
+        params["prompt"] = "select_account"
+
+    from urllib.parse import urlencode
+    url = cfg["auth_url"] + "?" + urlencode(params)
+    return RedirectResponse(url=url)
+
+
+@auth_router.get("/sso/{provider}/callback")
+async def sso_callback(provider: str, request: Request, code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+    """Handle OAuth2 callback, exchange code for token, create/login user."""
+    import aiohttp as _aiohttp
+
+    frontend_base = settings.FRONTEND_DIR  # points to dist/ on disk; use origin from request
+    app_base = f"{request.url.scheme}://{request.url.netloc}"
+
+    if error:
+        return RedirectResponse(url=f"{app_base}/#sso_error={error}")
+
+    if provider not in _OAUTH_CONFIG:
+        return RedirectResponse(url=f"{app_base}/#sso_error=unknown_provider")
+
+    # Validate state to prevent CSRF
+    expected_provider = _SSO_STATES.pop(state, None)
+    if expected_provider != provider:
+        return RedirectResponse(url=f"{app_base}/#sso_error=invalid_state")
+
+    cfg = _OAUTH_CONFIG[provider]
+
+    try:
+        async with _aiohttp.ClientSession() as session:
+            # Exchange code for access token
+            token_data = {
+                "client_id":     _sso_client_id(provider),
+                "client_secret": _sso_client_secret(provider),
+                "code":          code,
+                "redirect_uri":  _sso_redirect_uri(provider, request),
+                "grant_type":    "authorization_code",
+            }
+            headers = {"Accept": "application/json"}
+            async with session.post(cfg["token_url"], data=token_data, headers=headers, timeout=_aiohttp.ClientTimeout(total=10)) as resp:
+                token_resp = await resp.json(content_type=None)
+
+            access_token = token_resp.get("access_token", "")
+            if not access_token:
+                return RedirectResponse(url=f"{app_base}/#sso_error=no_access_token")
+
+            # Fetch user info
+            async with session.get(
+                cfg["userinfo_url"],
+                headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+                timeout=_aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                user_info = await resp.json(content_type=None)
+
+    except Exception as exc:
+        logger.error("SSO %s token exchange failed: %s", provider, exc)
+        return RedirectResponse(url=f"{app_base}/#sso_error=token_exchange_failed")
+
+    # Extract email and name
+    if provider == "google":
+        email = user_info.get("email", "")
+        name  = user_info.get("name", "") or user_info.get("given_name", "")
+    else:  # github
+        email = user_info.get("email", "") or ""
+        name  = user_info.get("login", "") or user_info.get("name", "")
+
+    if not email and not name:
+        return RedirectResponse(url=f"{app_base}/#sso_error=no_user_info")
+
+    # Derive a stable username: provider_<hash of email/id>
+    identifier = email or str(user_info.get("id", name))
+    username_base = (email.split("@")[0] if email else name).lower()
+    username_base = re.sub(r"[^a-z0-9_]", "_", username_base)[:20]
+    suffix = hashlib.sha256(identifier.encode()).hexdigest()[:6]
+    username = f"{provider}_{username_base}_{suffix}"
+
+    # Find or create user
+    existing = get_user(username)
+    if not existing:
+        users = load_users()
+        new_user: dict = {
+            "id":              str(uuid.uuid4()),
+            "username":        username,
+            "hashed_password": "",  # SSO users have no local password
+            "role":            settings.SSO_DEFAULT_ROLE,
+            "created_at":      datetime.now(timezone.utc).isoformat(),
+            "active":          True,
+            "sso_provider":    provider,
+            "sso_email":       email,
+            "sso_name":        name,
+        }
+        users.append(new_user)
+        save_users(users)
+        user = UserInDB(**new_user)
+        logger.info("SSO: new user created: %s (%s via %s)", username, email, provider)
+    else:
+        user = existing
+
+    if not user.active:
+        return RedirectResponse(url=f"{app_base}/#sso_error=account_disabled")
+
+    jwt_token = create_access_token({"sub": user.username, "role": user.role})
+    try:
+        from audit_log import log_action
+        log_action("auth.sso.login", user.username, details={"provider": provider, "email": email})
+    except Exception:
+        pass
+
+    return RedirectResponse(url=f"{app_base}/#sso_token={jwt_token}&sso_user={username}")
