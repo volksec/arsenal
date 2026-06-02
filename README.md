@@ -236,7 +236,6 @@ SMTP_PASS=app-password
 - [ ] **SSO / SAML** — login via Okta, Azure AD, Google Workspace
 - [ ] **Burp Suite Extension** — plugin que envia findings diretamente do Burp
 - [ ] **AI auto-triage em tempo real** — severidade e CWE sugeridos ao colar descrição
-- [ ] **Mobile (Android/iOS) companion** — app mobile para registrar findings em campo
 - [ ] **Relatórios customizáveis por arrastar** — builder drag-and-drop de seções
 
 ---
