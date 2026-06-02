@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2, Search, CalendarClock
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2, Search, CalendarClock, Users
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
@@ -44,6 +44,7 @@ import QuickCapture from './components/QuickCapture.jsx'
 import OsintGraph from './components/OsintGraph.jsx'
 import CommandPalette from './components/CommandPalette.jsx'
 import ScanScheduler from './components/ScanScheduler.jsx'
+import CollaborativeReport from './components/CollaborativeReport.jsx'
 
 const NAV_OFFLINE = [
   { id: 'dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
@@ -64,6 +65,7 @@ const NAV_OFFLINE = [
   { id: 'notes',      label: 'Notes',      icon: StickyNote },
   { id: 'osintgraph',   label: 'OSINT Graph',     icon: Share2 },
   { id: 'scheduler',    label: 'Scan Scheduler',  icon: CalendarClock },
+  { id: 'collab',       label: 'Co-autoria',      icon: Users },
 ]
 
 const NAV_BACKEND = [
@@ -401,6 +403,7 @@ export default function App() {
           {view === 'notes'      && <Notes />}
           {view === 'osintgraph' && <OsintGraph />}
           {view === 'scheduler'  && <ScanScheduler backendOnline={backendOnline} />}
+          {view === 'collab'     && <CollaborativeReport backendOnline={backendOnline} currentUser={backendUser} />}
 
           {/* Backend modules — require backend online */}
           {view === 'programs' && (

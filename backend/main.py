@@ -1341,6 +1341,101 @@ app.include_router(docx_router)
 app.include_router(asn_router)
 
 # ---------------------------------------------------------------------------
+# /api/collab — Collaborative reports
+# ---------------------------------------------------------------------------
+
+collab_router = APIRouter(prefix="/api/collab", tags=["collab"])
+
+def _collab_path() -> str:
+    return os.path.join(settings.DATA_DIR, "collab_reports.json")
+
+def _load_collab() -> list:
+    p = _collab_path()
+    if not os.path.exists(p):
+        return []
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+def _save_collab(reports: list) -> None:
+    os.makedirs(settings.DATA_DIR, exist_ok=True)
+    with open(_collab_path(), "w", encoding="utf-8") as f:
+        json.dump(reports, f, indent=2)
+
+class CollabReportCreate(BaseModel):
+    title: str
+    content: str = ""
+
+class CollabReportUpdate(BaseModel):
+    content: str
+    title: Optional[str] = None
+
+@collab_router.get("/")
+async def list_collab_reports(user: UserInDB = Depends(get_current_user)) -> list:
+    return _load_collab()
+
+@collab_router.post("/", status_code=201)
+async def create_collab_report(body: CollabReportCreate, user: UserInDB = Depends(get_current_user)) -> dict:
+    reports = _load_collab()
+    now = datetime.now(timezone.utc).isoformat()
+    report = {
+        "id": str(uuid.uuid4()),
+        "title": body.title,
+        "content": body.content,
+        "created_by": user.username,
+        "created_at": now,
+        "updated_at": now,
+        "updated_by": user.username,
+        "version": 1,
+    }
+    reports.append(report)
+    _save_collab(reports)
+    return report
+
+@collab_router.get("/{report_id}")
+async def get_collab_report(report_id: str, _: UserInDB = Depends(get_current_user)) -> dict:
+    for r in _load_collab():
+        if r["id"] == report_id:
+            return r
+    raise HTTPException(status_code=404, detail="Report not found")
+
+@collab_router.put("/{report_id}")
+async def update_collab_report(
+    report_id: str, body: CollabReportUpdate, user: UserInDB = Depends(require_pentester)
+) -> dict:
+    reports = _load_collab()
+    for i, r in enumerate(reports):
+        if r["id"] == report_id:
+            reports[i]["content"] = body.content
+            if body.title:
+                reports[i]["title"] = body.title
+            reports[i]["updated_at"] = datetime.now(timezone.utc).isoformat()
+            reports[i]["updated_by"] = user.username
+            reports[i]["version"] = r.get("version", 1) + 1
+            _save_collab(reports)
+            # Broadcast to all WebSocket clients
+            await ws_manager.broadcast({
+                "type": "collab_update",
+                "report_id": report_id,
+                "title": reports[i]["title"],
+                "content": body.content,
+                "updated_by": user.username,
+                "updated_at": reports[i]["updated_at"],
+                "version": reports[i]["version"],
+            })
+            return reports[i]
+    raise HTTPException(status_code=404, detail="Report not found")
+
+@collab_router.delete("/{report_id}", status_code=204)
+async def delete_collab_report(report_id: str, _: UserInDB = Depends(require_admin)) -> None:
+    reports = [r for r in _load_collab() if r["id"] != report_id]
+    _save_collab(reports)
+
+app.include_router(collab_router)
+
+# ---------------------------------------------------------------------------
 # /ws WebSocket endpoint
 # ---------------------------------------------------------------------------
 
