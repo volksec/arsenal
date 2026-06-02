@@ -230,6 +230,7 @@ export default function MonitorsView() {
   const [error,    setError]    = useState('');
   const [adding,   setAdding]   = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [deletingAll, setDeletingAll] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
   const fetchMonitors = useCallback(async () => {
@@ -284,6 +285,22 @@ export default function MonitorsView() {
     }
   }
 
+  async function handleDeleteAll() {
+    if (monitors.length === 0) return;
+    if (!confirm(`Remover todos os ${monitors.length} monitor${monitors.length !== 1 ? 'es' : ''}? Esta ação não pode ser desfeita.`)) return;
+    setDeletingAll(true);
+    setError('');
+    try {
+      await Promise.all(monitors.map(m => api.deleteMonitor(m.id).catch(() => {})));
+      flash(`${monitors.length} monitor${monitors.length !== 1 ? 'es removidos' : ' removido'}.`);
+      await fetchMonitors();
+    } catch (err) {
+      setError(err.message || 'Falha ao remover monitores.');
+    } finally {
+      setDeletingAll(false);
+    }
+  }
+
   return (
     <div className="p-6 space-y-5">
       {/* Header */}
@@ -295,14 +312,26 @@ export default function MonitorsView() {
             {monitors.length}
           </span>
         </div>
-        <button
-          className="btn-primary flex items-center gap-1.5 text-sm"
-          onClick={() => setAdding(true)}
-          disabled={adding}
-        >
-          <Plus className="w-4 h-4" />
-          Add Monitor
-        </button>
+        <div className="flex items-center gap-2">
+          {monitors.length > 0 && (
+            <button
+              className="flex items-center gap-1.5 text-sm text-red-400 hover:text-red-300 px-3 py-1.5 rounded-lg border border-red-500/30 hover:bg-red-500/10 transition-colors"
+              onClick={handleDeleteAll}
+              disabled={deletingAll || loading}
+            >
+              {deletingAll ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+              Remover Todos
+            </button>
+          )}
+          <button
+            className="btn-primary flex items-center gap-1.5 text-sm"
+            onClick={() => setAdding(true)}
+            disabled={adding}
+          >
+            <Plus className="w-4 h-4" />
+            Add Monitor
+          </button>
+        </div>
       </div>
 
       {/* Feedback */}

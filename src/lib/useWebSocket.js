@@ -6,9 +6,6 @@ function getWsUrl() {
   if (typeof window === 'undefined') return null;
   const token = localStorage.getItem(TOKEN_KEY);
   const query = token ? `?token=${encodeURIComponent(token)}` : '';
-  if (window.location.port === '5173') {
-    return `ws://localhost:5000/ws${query}`;
-  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws${query}`;
 }

@@ -6,10 +6,7 @@ import {
 import QRCode from 'qrcode';
 import { api } from '../lib/api.js';
 
-const BASE_URL =
-  typeof window !== 'undefined' && window.location.port === '5173'
-    ? 'http://localhost:5000'
-    : '';
+const BASE_URL = '';
 
 async function rawPut(path, body) {
   const token = localStorage.getItem('pa::auth::token');
