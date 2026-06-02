@@ -1491,6 +1491,20 @@ def _generate_self_signed_cert(cert_path: str, key_path: str) -> None:
 if __name__ == "__main__":
     import uvicorn
 
+    # Ensure Go-installed recon tools are discoverable on all platforms
+    _go_bin_candidates = [
+        os.path.expanduser("~/go/bin"),         # Linux/Mac/Windows default GOPATH
+        os.path.join(os.environ.get("GOPATH", ""), "bin"),
+        r"C:\Users\\" + os.environ.get("USERNAME", "") + r"\go\bin",  # Windows explicit
+    ]
+    for _p in _go_bin_candidates:
+        if _p and os.path.isdir(_p) and _p not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = _p + os.pathsep + os.environ.get("PATH", "")
+    # Nmap on Windows
+    for _np in [r"C:\Program Files (x86)\Nmap", r"C:\Program Files\Nmap"]:
+        if os.path.isdir(_np) and _np not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = _np + os.pathsep + os.environ.get("PATH", "")
+
     ssl_opts: dict[str, str] = {}
 
     if settings.HTTPS:

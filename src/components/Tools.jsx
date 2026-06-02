@@ -34,6 +34,7 @@ import MethodologyChecklists from './tools/MethodologyChecklists.jsx'
 import CredentialTracker from './tools/CredentialTracker.jsx'
 import EvidenceManager from './tools/EvidenceManager.jsx'
 import AttackPathBuilder from './tools/AttackPathBuilder.jsx'
+import NetworkServiceTracker from './tools/NetworkServiceTracker.jsx'
 
 const TABS = [
   { id: 'cvss',      label: 'CVSS 3.0 / 3.1 / 4.0' },
@@ -67,6 +68,7 @@ const TABS = [
   { id: 'credentials', label: 'Credential Tracker' },
   { id: 'evidence', label: 'Evidence Manager' },
   { id: 'attackpath', label: 'Attack Path Builder' },
+  { id: 'netservices', label: 'Network Services' },
   { id: 'uuid',      label: 'UUID / Random' },
   { id: 'cpf',       label: 'CPF / CNPJ' },
 ]
@@ -130,6 +132,7 @@ export default function Tools() {
       {tab === 'credentials' && <CredentialTracker />}
       {tab === 'evidence' && <EvidenceManager />}
       {tab === 'attackpath' && <AttackPathBuilder />}
+      {tab === 'netservices' && <NetworkServiceTracker />}
       {tab === 'uuid'       && <UuidGenerator />}
       {tab === 'cpf'        && <CpfGenerator />}
     </>
