@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Target, Bug, ListChecks, Zap, Wrench,
   Terminal, FileText, ShieldCheck, Download, Upload, Trash2, Github,
   List, Cloud, Crosshair, Activity, ScrollText, Radio, Users, Settings,
-  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2, Search, CalendarClock, Users
+  LogOut, User, Wifi, WifiOff, ChevronRight, Sparkles, Trophy, RefreshCw, FolderOpen, BarChart2, Network, Clock, KeyRound, StickyNote, Share2, Search, CalendarClock
 } from 'lucide-react'
 import { useLocalStorage, exportAllData, importAllData, clearAllData } from './hooks/useLocalStorage.js'
 import { downloadFile } from './lib/utils.js'
