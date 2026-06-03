@@ -240,6 +240,59 @@ SMTP_PASS=app-password
 
 ---
 
+### 🗺️ v6.0 — Roadmap
+
+#### 🤖 AI & Automação Avançada
+- [ ] **AI Recon Advisor** — após cada scan, a IA analisa os resultados e sugere próximos passos (novos alvos, técnicas recomendadas, falsos positivos prováveis)
+- [ ] **AI Threat Modeling** — gera automaticamente modelo de ameaças STRIDE/PASTA a partir dos targets e findings cadastrados
+- [ ] **Smart Deduplication** — IA detecta findings semanticamente similares entre diferentes engagements e propõe consolidação
+- [ ] **AI Executive Briefing** — gera briefings executivos semanais em áudio/texto resumindo o estado do programa de segurança
+- [ ] **Exploit Suggester** — para cada CVE encontrado, busca PoCs públicos no GitHub/ExploitDB e exibe ranking de exploitabilidade
+
+#### 👥 Colaboração & Equipes
+- [ ] **Team Workspaces** — workspaces multi-tenancy: convites por e-mail, papéis por workspace (diferente do role global), visibilidade granular de projetos
+- [ ] **Live Cursors** — presença em tempo real nos findings e relatórios: veja exatamente onde cada membro da equipe está editando
+- [ ] **Review & Approval Workflow** — fluxo de aprovação para findings críticos: "aguardando revisão" → aprovado/rejeitado com comentários
+- [ ] **Activity Feed** — feed de notificações em tempo real: novo finding, scan concluído, comentário, mudança de status
+- [ ] **@mentions em comentários** — mencione membros da equipe em comentários de findings para atribuição e notificação
+
+#### 🔍 Recon & Discovery Avançado
+- [ ] **Continuous Recon** — modo de monitoramento contínuo: detecta automaticamente novos subdomínios, portas e vulnerabilidades e cria findings
+- [ ] **ASM (Attack Surface Management)** — inventário completo de ativos: IPs, certificados SSL, tecnologias, exposições; dashboard de superfície de ataque
+- [ ] **Dark Web Monitor** — monitora pastes, fóruns e vazamentos relacionados ao domínio alvo; alerta em novos resultados
+- [ ] **Certificate Transparency Monitor** — acompanha novos certificados emitidos para o domínio alvo em tempo real (CT Logs)
+- [ ] **API Security Scanner** — teste automático de endpoints REST/GraphQL: rate limiting, BOLA, auth bypass, mass assignment
+
+#### 📊 Reporting & Compliance Avançado
+- [ ] **PPTX Export** — geração de apresentação PowerPoint a partir dos findings para reuniões com clientes
+- [ ] **Compliance Dashboard** — painel unificado de conformidade: ISO 27001, PCI-DSS, LGPD, SOC2 com status por controle e gaps identificados
+- [ ] **SLA Enforcement Automation** — escala automaticamente findings sem resposta: e-mail → Slack → Jira → alerta executivo
+- [ ] **Pentest Campaign Manager** — gerencia múltiplos engagements com timelines, milestones, entregáveis e controle de horas por fase
+- [ ] **Finding Retest Automation** — agenda retest automático via pipeline após findings marcados como "resolved" pelo cliente
+
+#### 🔌 Integrações & Ecossistema
+- [ ] **GitHub Actions / GitLab CI** — action/job oficial para integrar PentestArsenal no pipeline de CI/CD; bloqueia merge em findings críticos abertos
+- [ ] **Splunk SIEM Bidirectional** — sincronização bidirecional: recebe alertas do Splunk como findings; envia findings para correlação no SIEM
+- [ ] **Jira Two-Way Sync** — sincroniza status e comentários bidirecionalmente entre findings e Jira issues em tempo real
+- [ ] **VS Code Extension** — extensão para marcar vulnerabilidades diretamente no código-fonte e criar findings vinculados à linha/arquivo
+- [ ] **Nuclei Template Marketplace** — marketplace in-app de templates Nuclei: buscar, instalar, avaliar e publicar templates da comunidade
+
+#### 🏗️ Plataforma & UX
+- [ ] **Progressive Web App (PWA)** — instalável como app nativo em mobile/desktop; funciona offline com sincronização quando reconectar
+- [ ] **Custom Plugin API** — SDK JavaScript para criar plugins customizados: novos tipos de ferramentas, integrações, visualizações
+- [ ] **Keyboard-first Navigation** — navegação completa por teclado com vim-style bindings (j/k, g+g, / para busca)
+- [ ] **Theme Engine** — editor de temas customizados: cores, fontes, densidade; compartilhar temas com a comunidade
+- [ ] **Command History & Macros** — histórico de ações reversíveis (undo/redo) em findings e gravação de macros para ações repetitivas
+
+#### 🔐 Segurança & Governança
+- [ ] **Zero-Knowledge Vault** — vault de credenciais com criptografia client-side E2E: servidor nunca vê os dados em claro
+- [ ] **Audit Trail Imutável v2** — blockchain-style audit log com merkle tree para prova forense de integridade do relatório final
+- [ ] **IP Allowlist & MFA Enforcer** — restringir acesso por IP/CIDR e forçar MFA para todos os usuários (não opcional)
+- [ ] **Data Retention Policies** — políticas automáticas de retenção e purga de dados por projeto (LGPD/GDPR compliance)
+- [ ] **Penetration Test Evidence Signing** — assinar digitalmente pacotes de evidências (screenshots, logs) com timestamp trusted authority
+
+---
+
 ## Aviso Ético
 
 Esta aplicação é destinada a **testes em ambientes autorizados** — laboratórios próprios, contratos de pentest assinados e programas oficiais de bug bounty. **Não** a use para testar sistemas sem autorização explícita. Os dados de personas são 100% fictícios. O autor não se responsabiliza por uso indevido.
