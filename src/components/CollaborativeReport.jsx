@@ -4,12 +4,13 @@ import {
   CheckCircle, AlertTriangle, Clock, User, FileText,
   Copy, Download, Check,
 } from 'lucide-react'
+import DOMPurify from 'dompurify'
 import { api } from '../lib/api.js'
 import { useWebSocket } from '../lib/useWebSocket.js'
 
-// Markdown renderer (simple subset)
+// Markdown renderer with DOMPurify sanitization (defense-in-depth against XSS)
 function MarkdownPreview({ content }) {
-  const html = content
+  const raw = content
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/^### (.+)$/gm, '<h3 class="text-base font-semibold text-slate-200 mt-4 mb-1">$1</h3>')
     .replace(/^## (.+)$/gm, '<h2 class="text-lg font-semibold text-cyber-accent mt-5 mb-2">$1</h2>')
@@ -21,10 +22,14 @@ function MarkdownPreview({ content }) {
     .replace(/^(\d+)\. (.+)$/gm, '<li class="ml-4 text-slate-300">$1. $2</li>')
     .replace(/\n\n/g, '</p><p class="text-slate-400 mb-2">')
     .replace(/\n/g, '<br/>')
+  const html = DOMPurify.sanitize(`<p class="text-slate-400 mb-2">${raw}</p>`, {
+    ALLOWED_TAGS: ['p','h1','h2','h3','strong','em','code','li','ul','ol','br','span','div','table','tr','td','th'],
+    ALLOWED_ATTR: ['class'],
+  })
   return (
     <div
       className="prose prose-invert max-w-none text-sm text-slate-400 leading-relaxed"
-      dangerouslySetInnerHTML={{ __html: `<p class="text-slate-400 mb-2">${html}</p>` }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   )
 }

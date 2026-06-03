@@ -530,13 +530,16 @@ async def serve_screenshot(
     _: UserInDB = Depends(get_current_user_flexible),
 ) -> FileResponse:
     tdir = _assert_target(target)
-    # Sanitize filename
-    if ".." in filename or "/" in filename or "\\" in filename:
+    # Use pathlib.resolve() + relative_to() for robust path traversal prevention
+    screenshots_dir = (Path(tdir) / "screenshots").resolve()
+    try:
+        fpath_obj = (screenshots_dir / filename).resolve()
+        fpath_obj.relative_to(screenshots_dir)  # raises ValueError if outside directory
+    except (ValueError, OSError):
         raise HTTPException(status_code=400, detail="Invalid filename")
-    fpath = os.path.join(tdir, "screenshots", filename)
-    if not os.path.isfile(fpath):
+    if not fpath_obj.is_file():
         raise HTTPException(status_code=404, detail="Screenshot not found")
-    return FileResponse(fpath)
+    return FileResponse(str(fpath_obj))
 
 
 @reports_router.get("/{target}/takeover")
@@ -690,7 +693,7 @@ async def graphql_introspect(
         raise HTTPException(400, detail="Cannot resolve hostname — may be internal (SSRF protection)")
     try:
         addr = ipaddress.ip_address(ip_str)
-        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or (isinstance(addr, ipaddress.IPv6Address) and (addr == ipaddress.IPv6Address("::1") or str(addr).startswith("fc") or str(addr).startswith("fd") or str(addr).startswith("fe80"))):
             raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed")
     except HTTPException:
         raise
@@ -780,7 +783,7 @@ async def http_replay(
         raise HTTPException(400, detail="Cannot resolve hostname — may be internal (SSRF protection)")
     try:
         addr = ipaddress.ip_address(ip_str)
-        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or (isinstance(addr, ipaddress.IPv6Address) and (addr == ipaddress.IPv6Address("::1") or str(addr).startswith("fc") or str(addr).startswith("fd") or str(addr).startswith("fe80"))):
             raise HTTPException(400, detail="Private/loopback/reserved addresses not allowed (SSRF protection)")
     except HTTPException:
         raise

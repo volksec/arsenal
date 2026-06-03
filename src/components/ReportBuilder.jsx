@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useMemo } from 'react'
+import DOMPurify from 'dompurify'
 import {
   FileText, Plus, Trash2, GripVertical, Eye, Edit3,
   Download, Copy, Check, ChevronDown, ChevronUp, X,
@@ -145,9 +146,9 @@ const SEV_COLORS = {
   medium: 'text-yellow-400', low: 'text-blue-400', info: 'text-slate-400',
 }
 
-// ─── Simple Markdown preview ──────────────────────────────────────────────────
+// ─── Simple Markdown preview with DOMPurify sanitization ─────────────────────
 function MdPreview({ content }) {
-  const html = content
+  const raw = content
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/^# (.+)$/gm, '<h1 class="text-xl font-bold text-slate-100 mt-5 mb-2">$1</h1>')
     .replace(/^## (.+)$/gm, '<h2 class="text-base font-semibold text-cyber-accent mt-4 mb-1.5">$1</h2>')
@@ -164,10 +165,14 @@ function MdPreview({ content }) {
     .replace(/^(\d+)\. (.+)$/gm, '<li class="ml-4 text-slate-400 text-sm">$1. $2</li>')
     .replace(/\n\n/g, '</p><p class="text-slate-400 text-sm mb-2">')
     .replace(/\n/g, '<br/>')
+  const html = DOMPurify.sanitize(`<p class="text-slate-400 text-sm mb-2">${raw}</p>`, {
+    ALLOWED_TAGS: ['p','h1','h2','h3','strong','em','code','li','ul','ol','br','table','tr','td','th','span','div'],
+    ALLOWED_ATTR: ['class'],
+  })
   return (
     <div
       className="prose-sm text-slate-400 leading-relaxed"
-      dangerouslySetInnerHTML={{ __html: `<p class="text-slate-400 text-sm mb-2">${html}</p>` }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   )
 }

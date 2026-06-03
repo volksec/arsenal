@@ -317,11 +317,29 @@ def verify_password(plain: str, hashed: str) -> bool:
 def ensure_default_admin() -> None:
     """Create default admin user if no users exist. Called on startup."""
     if not load_users():
-        create_user("admin", "admin123", role="admin")  # noqa: S106 — default changed on first login
+        # Generate a cryptographically random password instead of a hardcoded default
+        random_password = secrets.token_urlsafe(16)
+        create_user("admin", random_password, role="admin")
+        logger.warning(
+            "\n" + "=" * 60 +
+            f"\n  SENHA ADMIN GERADA AUTOMATICAMENTE: {random_password}" +
+            "\n  Guarde-a agora — só é exibida uma vez." +
+            "\n" + "=" * 60
+        )
+        # Also write to a one-time file for convenience
+        cred_file = os.path.join(settings.DATA_DIR, ".initial_credentials")
+        os.makedirs(settings.DATA_DIR, exist_ok=True)
+        try:
+            with open(cred_file, "w", encoding="utf-8") as f:
+                f.write(f"username: admin\npassword: {random_password}\n")
+            os.chmod(cred_file, 0o600)
+        except Exception:
+            pass
         logger.warning(
             "========================================================\n"
-            "  WARNING: Default admin user created (admin / admin123)\n"
-            "  CHANGE THE PASSWORD IMMEDIATELY!\n"
+            f"  ADMIN USER CREATED — username: admin\n"
+            f"  Password saved to: {cred_file}\n"
+            "  Delete that file after your first login!\n"
             "========================================================"
         )
 
@@ -750,7 +768,8 @@ import hashlib
 import secrets
 from fastapi.responses import RedirectResponse
 
-_SSO_STATES: dict[str, str] = {}  # state -> provider
+_SSO_STATES: dict[str, tuple[str, float]] = {}  # state -> (provider, expires_at)
+_SSO_STATE_TTL = 600  # 10 minutes
 
 _OAUTH_CONFIG = {
     "google": {
@@ -800,7 +819,13 @@ async def sso_start(provider: str, request: Request) -> RedirectResponse:
 
     cfg = _OAUTH_CONFIG[provider]
     state = secrets.token_urlsafe(32)
-    _SSO_STATES[state] = provider
+    import time as _time
+    # Purge expired states before adding new one
+    now = _time.time()
+    expired = [k for k, (_, exp) in list(_SSO_STATES.items()) if now > exp]
+    for k in expired:
+        del _SSO_STATES[k]
+    _SSO_STATES[state] = (provider, now + _SSO_STATE_TTL)
 
     params = {
         "client_id":     _sso_client_id(provider),
@@ -832,9 +857,12 @@ async def sso_callback(provider: str, request: Request, code: str = "", state: s
     if provider not in _OAUTH_CONFIG:
         return RedirectResponse(url=f"{app_base}/#sso_error=unknown_provider")
 
-    # Validate state to prevent CSRF
-    expected_provider = _SSO_STATES.pop(state, None)
-    if expected_provider != provider:
+    # Validate state to prevent CSRF (also check expiry)
+    import time as _time
+    state_entry = _SSO_STATES.pop(state, None)
+    expected_provider = state_entry[0] if state_entry else None
+    state_expires = state_entry[1] if state_entry else 0
+    if expected_provider != provider or _time.time() > state_expires:
         return RedirectResponse(url=f"{app_base}/#sso_error=invalid_state")
 
     cfg = _OAUTH_CONFIG[provider]

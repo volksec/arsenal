@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+import yaml
 
 import aiofiles
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -55,10 +56,16 @@ async def upload_template(
     if len(content) > _MAX_BYTES:
         raise HTTPException(status_code=413, detail="Template file exceeds 512 KB limit")
 
-    # Basic YAML sanity check — must contain 'id:' and 'info:' keys
+    # Parse and validate YAML structure — yaml.safe_load prevents code execution
     text = content.decode("utf-8", errors="replace")
-    if "id:" not in text or "info:" not in text:
-        raise HTTPException(status_code=400, detail="Invalid Nuclei template: must contain 'id:' and 'info:' fields")
+    try:
+        template_data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid YAML: {exc}")
+    if not isinstance(template_data, dict):
+        raise HTTPException(status_code=400, detail="Template must be a YAML mapping")
+    if "id" not in template_data or "info" not in template_data:
+        raise HTTPException(status_code=400, detail="Invalid Nuclei template: must contain 'id' and 'info' fields")
 
     dest = d / safe
     async with aiofiles.open(str(dest), "wb") as f:
