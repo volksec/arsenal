@@ -42,6 +42,7 @@ from auth import (
     get_current_user,
     get_current_user_flexible,
     require_admin,
+    require_pentester,
     users_router,
 )
 from cleanup import cleanup_manager
