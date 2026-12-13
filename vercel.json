@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": null,
-  "outputDirectory": "standalone",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "framework": null,
   "cleanUrls": true,
   "headers": [

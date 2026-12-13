@@ -1,10 +1,9 @@
-import { useMemo, useState, useCallback, useEffect } from 'react'
-import { Zap, Search, AlertTriangle, Sparkles, X, Loader2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Zap, Search, AlertTriangle } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import CopyButton from './CopyButton.jsx'
 import { PAYLOAD_CATEGORIES, PAYLOAD_DOMAINS } from '../data/payloads.js'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
-import { api } from '../lib/api.js'
 
 const DOMAIN_COLORS = {
   web:      'bg-cyan-400/10 text-cyan-400 border-cyan-400/20',
@@ -27,91 +26,10 @@ const DOMAIN_FILTER_COLORS = {
   all:      'bg-cyber-accent/20 text-cyber-accent border-cyber-accent/30',
 }
 
-function MutatePanel({ payload, onClose }) {
-  const [variations, setVariations] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [copiedIdx, setCopiedIdx] = useState(null)
-
-  const mutate = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    setVariations([])
-    try {
-      const prompt = `You are a penetration testing assistant. Generate exactly 5 bypass/evasion variations of this payload, each on its own line, no explanations, no numbering, just the raw payloads:\n\n${payload}`
-      const res = await api.aiChat([{ role: 'user', content: prompt }])
-      const text = res?.message || res?.content || ''
-      const lines = text.split('\n').map(l => l.trim()).filter(l => l && !l.match(/^\d+[\.\)]/))
-      setVariations(lines.slice(0, 8))
-    } catch (e) {
-      setError(e.message || 'AI unavailable')
-    } finally {
-      setLoading(false)
-    }
-  }, [payload])
-
-  useEffect(() => { mutate() }, [])
-
-  function copy(val, idx) {
-    navigator.clipboard.writeText(val).catch(() => {})
-    setCopiedIdx(idx)
-    setTimeout(() => setCopiedIdx(null), 1500)
-  }
-
-  return (
-    <div className="mt-3 rounded-md border border-purple-500/30 bg-purple-900/10 p-3">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-300">
-          <Sparkles size={13} />
-          Variações AI
-        </div>
-        <button onClick={onClose} className="text-slate-500 hover:text-slate-300 transition-colors">
-          <X size={14} />
-        </button>
-      </div>
-
-      {loading && (
-        <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
-          <Loader2 size={13} className="animate-spin" />
-          Gerando variações…
-        </div>
-      )}
-
-      {error && !loading && (
-        <div className="text-xs text-red-400 py-1">{error} — configure o AI em Configurações.</div>
-      )}
-
-      {!loading && variations.length > 0 && (
-        <div className="space-y-1">
-          {variations.map((v, idx) => (
-            <div key={idx} className="flex items-center gap-2 group">
-              <pre className="code-block flex-1 text-[11px] whitespace-pre-wrap break-all py-1 px-2">{v}</pre>
-              <button
-                onClick={() => copy(v, idx)}
-                className="shrink-0 text-slate-500 hover:text-cyber-accent transition-colors text-[10px]"
-              >
-                {copiedIdx === idx ? 'Copiado!' : 'Copiar'}
-              </button>
-            </div>
-          ))}
-          <button onClick={mutate} className="mt-1 text-[10px] text-purple-400 hover:text-purple-300 transition-colors">
-            ↻ Regenerar
-          </button>
-        </div>
-      )}
-
-      {!loading && variations.length === 0 && !error && (
-        <div className="text-xs text-slate-500 py-1">Nenhuma variação gerada.</div>
-      )}
-    </div>
-  )
-}
-
 export default function Payloads() {
   const [activeId, setActiveId] = useLocalStorage('pa::payloads::active', PAYLOAD_CATEGORIES[0].id)
   const [domainFilter, setDomainFilter] = useLocalStorage('pa::payloads::domain', 'all')
   const [query, setQuery] = useState('')
-  const [mutatingIdx, setMutatingIdx] = useState(null)
 
   const filteredCategories = useMemo(
     () => domainFilter === 'all' ? PAYLOAD_CATEGORIES : PAYLOAD_CATEGORIES.filter((c) => c.domain === domainFilter),
@@ -231,25 +149,10 @@ export default function Payloads() {
                 <div className="flex items-center justify-between mb-2">
                   <div className="text-sm font-medium text-slate-200">{it.name}</div>
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setMutatingIdx(mutatingIdx === i ? null : i)}
-                      title="Mutate with AI"
-                      className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors ${
-                        mutatingIdx === i
-                          ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-                          : 'text-slate-500 border-cyber-border hover:text-purple-300 hover:border-purple-500/40'
-                      }`}
-                    >
-                      <Sparkles size={11} />
-                      AI
-                    </button>
                     <CopyButton value={it.value} />
                   </div>
                 </div>
                 <pre className="code-block whitespace-pre-wrap break-all">{it.value}</pre>
-                {mutatingIdx === i && (
-                  <MutatePanel payload={it.value} onClose={() => setMutatingIdx(null)} />
-                )}
               </div>
             ))
           )}

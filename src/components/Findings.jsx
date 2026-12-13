@@ -3,15 +3,14 @@ import {
   Bug, Plus, Trash2, Edit3, X, Search, ExternalLink, Upload, Image,
   Lock, Tag, AlertCircle, ChevronDown, ChevronUp, ZoomIn, RefreshCw,
   Globe, Zap, Smartphone, Cloud, Server, Target, ClipboardList, MapPin,
-  AlertTriangle, CheckCheck, ScanText, Copy, Check, FileInput, CheckSquare, Square,
-  Sparkles, Loader2, Send, RotateCcw
+  AlertTriangle, CheckCheck, Copy, Check, FileInput, CheckSquare, Square,
+  Send, RotateCcw
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { uid, formatDate, SEVERITY, STATUS } from '../lib/utils.js'
 import NistCard from './NistCard.jsx'
 import { detectAndParse } from '../lib/parseImport.js'
-import { api } from '../lib/api.js'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -772,68 +771,6 @@ function ImportModal({ onClose, onImport }) {
   )
 }
 
-// ── SIEM / DefectDojo bulk export ────────────────────────────────────────────
-
-function SiemExportMenu({ findings }) {
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(null)
-  const [msg, setMsg] = useState('')
-
-  async function push(target) {
-    setBusy(target)
-    setMsg('')
-    try {
-      if (target === 'defectdojo') await api.defectdojoExport(findings)
-      else if (target === 'splunk') await api.splunkPush(findings)
-      else if (target === 'elastic') await api.elasticPush(findings)
-      setMsg(`✓ ${findings.length} findings enviados para ${target}`)
-    } catch (e) {
-      setMsg(`✗ ${e.message}`)
-    } finally {
-      setBusy(null)
-      setTimeout(() => setMsg(''), 4000)
-    }
-    setOpen(false)
-  }
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="btn-secondary flex items-center gap-1.5 text-sm"
-      >
-        <Send size={14} /> SIEM Export
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 w-44 bg-cyber-panel border border-cyber-border rounded-lg shadow-xl z-20 py-1">
-          {[
-            { id: 'defectdojo', label: 'DefectDojo' },
-            { id: 'splunk',     label: 'Splunk HEC' },
-            { id: 'elastic',    label: 'Elasticsearch' },
-          ].map(({ id, label }) => (
-            <button
-              key={id}
-              onClick={() => push(id)}
-              disabled={!!busy}
-              className="w-full text-left px-3 py-2 text-xs text-slate-300 hover:bg-cyber-card hover:text-cyber-accent transition-colors flex items-center gap-2 disabled:opacity-50"
-            >
-              {busy === id ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      {msg && (
-        <div className={`absolute right-0 top-full mt-1 text-xs px-3 py-1.5 rounded border z-20 whitespace-nowrap ${
-          msg.startsWith('✓') ? 'text-green-400 border-green-500/30 bg-green-500/10' : 'text-red-400 border-red-500/30 bg-red-500/10'
-        }`}>
-          {msg}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ── Risk Matrix ───────────────────────────────────────────────────────────────
 
 const LIKELIHOOD_LABELS = ['', 'Muito baixa', 'Baixa', 'Média', 'Alta', 'Muito alta']
@@ -1223,8 +1160,6 @@ export default function Findings({ activeProject = 'all' }) {
   const [scopeFilter, setScopeFilter]   = useState('all')
   const [editing, setEditing]           = useState(null)
   const [showImport, setShowImport]     = useState(false)
-  const [triaging, setTriaging]         = useState(false)
-  const [triageError, setTriageError]   = useState('')
   const [selected, setSelected]         = useState(new Set())
   const [slaFilter, setSlaFilter]       = useState('all')
   const [complianceFilter, setComplianceFilter] = useState('all')
@@ -1375,7 +1310,6 @@ export default function Findings({ activeProject = 'all' }) {
         }
         actions={
           <div className="flex items-center gap-2">
-            <SiemExportMenu findings={filtered} />
             <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5 text-sm">
               <FileInput size={15} /> Import Scanner
             </button>
@@ -1756,147 +1690,6 @@ function FindingRow({ finding: f, onEdit, onRemove, selected, onToggleSelect }) 
   )
 }
 
-// ── OCR Section (used inside FindingModal evidence tab) ───────────────────────
-
-function OcrSection({ pocImages, onInsertText }) {
-  const [selectedIndex, setSelectedIndex] = useState(0)
-  const [ocrResult, setOcrResult]         = useState(null)   // { text, char_count } | null
-  const [ocrLoading, setOcrLoading]       = useState(false)
-  const [ocrWarning, setOcrWarning]       = useState('')
-  const [copied, setCopied]               = useState(false)
-
-  const port = window.location.port
-  const base = port === '5173' ? 'http://localhost:5000' : ''
-
-  async function runOcr() {
-    setOcrWarning('')
-    setOcrResult(null)
-
-    // Check backend availability first (2s timeout)
-    try {
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 2000)
-      const statusRes = await fetch(`${base}/api/ocr/status`, { signal: ctrl.signal })
-      clearTimeout(timer)
-      const statusData = await statusRes.json()
-      if (!statusData.available) {
-        setOcrWarning('Backend necessário para OCR')
-        return
-      }
-    } catch {
-      setOcrWarning('Backend necessário para OCR')
-      return
-    }
-
-    const token = localStorage.getItem('pa::auth::token')
-    const img = pocImages[selectedIndex]
-    if (!img) return
-
-    setOcrLoading(true)
-    try {
-      const res = await fetch(`${base}/api/ocr/extract`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ image_b64: img.dataUrl }),
-      })
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`
-        try { const j = await res.json(); detail = j.detail || detail } catch {}
-        setOcrWarning(`Erro OCR: ${detail}`)
-        return
-      }
-      const data = await res.json()
-      setOcrResult(data)
-    } catch (err) {
-      setOcrWarning(`Erro OCR: ${err.message || String(err)}`)
-    } finally {
-      setOcrLoading(false)
-    }
-  }
-
-  function copyText() {
-    if (!ocrResult?.text) return
-    navigator.clipboard.writeText(ocrResult.text).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }
-
-  return (
-    <div className="border border-cyber-border/40 rounded-md p-3 space-y-3 bg-cyber-panel/30">
-      <div>
-        <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 mb-0.5">
-          <ScanText size={12} className="text-cyber-accent" />
-          Extração OCR
-        </div>
-        <p className="text-[11px] text-slate-500">Extraia texto de screenshots automaticamente</p>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <select
-          className="input text-xs flex-1"
-          value={selectedIndex}
-          onChange={e => { setSelectedIndex(Number(e.target.value)); setOcrResult(null); setOcrWarning('') }}
-        >
-          {pocImages.map((img, i) => (
-            <option key={img.id} value={i}>{i + 1}. {img.name}</option>
-          ))}
-        </select>
-        <button
-          onClick={runOcr}
-          disabled={ocrLoading}
-          className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60 whitespace-nowrap"
-        >
-          {ocrLoading ? (
-            <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <ScanText size={12} />
-          )}
-          Extrair texto (OCR)
-        </button>
-      </div>
-
-      {ocrWarning && (
-        <p className="text-xs text-yellow-400 flex items-center gap-1 bg-yellow-900/10 border border-yellow-700/20 rounded px-2 py-1">
-          <AlertTriangle size={10} /> {ocrWarning}
-        </p>
-      )}
-
-      {ocrResult && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-slate-500">{ocrResult.char_count} caracteres extraídos</span>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={copyText}
-                className="btn-ghost p-1 text-xs flex items-center gap-1"
-                title="Copiar texto"
-              >
-                {copied ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
-                {copied ? 'Copiado' : 'Copiar'}
-              </button>
-              <button
-                onClick={() => onInsertText(ocrResult.text)}
-                className="btn-secondary text-xs px-2 py-1"
-              >
-                Inserir nas notas
-              </button>
-            </div>
-          </div>
-          <textarea
-            readOnly
-            value={ocrResult.text}
-            className="input min-h-[120px] font-mono text-xs resize-y bg-cyber-bg/60"
-          />
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
 const RETEST_RESULTS = [
@@ -2075,105 +1868,9 @@ function CommentsTab({ comments, onUpdate }) {
 function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindings = [] }) {
   const [activeTab, setActiveTab]   = useState('basic')
   const [showNistAll, setShowNistAll] = useState(false)
-  const [triaging, setTriaging]     = useState(false)
-  const [triageError, setTriageError] = useState('')
-  const [ghLoading, setGhLoading]   = useState(false)
-  const [ghResult, setGhResult]     = useState(null)  // { html_url, issue_number } | null
-  const [ghError, setGhError]       = useState('')
-  // Auto-triage
-  const [autoSuggestion, setAutoSuggestion] = useState(null) // { severity, cwes, impact, remediation }
-  const [autoTriaging, setAutoTriaging]     = useState(false)
-  const autoTriageTimer                     = useRef(null)
-  const lastTriagedDesc                     = useRef('')
-
-  async function createGithubIssue() {
-    setGhLoading(true)
-    setGhError('')
-    setGhResult(null)
-    try {
-      const body = [
-        editing.description && `## Description\n${editing.description}`,
-        editing.steps_to_reproduce && `## Steps to Reproduce\n${editing.steps_to_reproduce}`,
-        editing.impact && `## Impact\n${editing.impact}`,
-        editing.remediation && `## Recommendation\n${editing.remediation}`,
-        editing.url && `**URL:** ${editing.url}`,
-        editing.cvss && `**CVSS:** ${editing.cvss}`,
-        (editing.cwes?.length) && `**CWE:** ${editing.cwes.join(', ')}`,
-        (editing.cves?.length) && `**CVE:** ${editing.cves.join(', ')}`,
-        '\n---\n*Created by PentestArsenal*',
-      ].filter(Boolean).join('\n\n')
-      const result = await api.createGithubIssue(editing.title, body, editing.severity)
-      setGhResult(result)
-    } catch (err) {
-      setGhError(err.message || 'Erro ao criar issue no GitHub')
-    } finally {
-      setGhLoading(false)
-    }
-  }
 
   function upd(patch) {
     setEditing(prev => ({ ...prev, ...patch }))
-  }
-
-  // Auto-triage: debounced call when description reaches ≥40 chars
-  function scheduleAutoTriage(title, description) {
-    clearTimeout(autoTriageTimer.current)
-    if (!title || !description || description.length < 40) return
-    if (description === lastTriagedDesc.current) return
-    autoTriageTimer.current = setTimeout(async () => {
-      lastTriagedDesc.current = description
-      setAutoTriaging(true)
-      setAutoSuggestion(null)
-      try {
-        const result = await api.aiTriage(title, description, '', '')
-        if (!result.parse_error && result.severity) {
-          setAutoSuggestion({
-            severity:    result.severity,
-            cwes:        (result.cwe || []).filter(c => /^CWE-\d+$/i.test(c)),
-            impact:      result.impact || '',
-            remediation: result.remediation || '',
-            vuln_type:   result.vuln_type || '',
-          })
-        }
-      } catch { /* silent — triage is optional */ }
-      finally { setAutoTriaging(false) }
-    }, 1500)
-  }
-
-  function applyAutoSuggestion() {
-    if (!autoSuggestion) return
-    const patch = {}
-    patch.severity = autoSuggestion.severity
-    if (autoSuggestion.cwes.length && !editing.cwes?.length) patch.cwes = autoSuggestion.cwes
-    if (autoSuggestion.impact && !editing.impact) patch.impact = autoSuggestion.impact
-    if (autoSuggestion.remediation && !editing.remediation) patch.remediation = autoSuggestion.remediation
-    upd(patch)
-    setAutoSuggestion(null)
-  }
-
-  async function runTriage() {
-    if (!editing.title) return
-    setTriaging(true)
-    setTriageError('')
-    try {
-      const result = await api.aiTriage(editing.title, editing.description, editing.url, editing.scope)
-      if (result.parse_error) { setTriageError('AI não retornou JSON válido. Tente novamente.'); return }
-      const patch = {}
-      if (result.severity) patch.severity = result.severity
-      if (result.cwe?.length) patch.cwes = result.cwe.filter(c => /^CWE-\d+$/i.test(c))
-      if (result.cvss_estimate && !editing.cvss) patch.cvss = String(result.cvss_estimate)
-      if (result.vuln_type && !editing.vulnType) {
-        patch.vulnType = 'Custom'
-        patch.vulnTypeCustom = result.vuln_type
-      }
-      if (result.impact && !editing.impact) patch.impact = result.impact
-      if (result.remediation && !editing.remediation) patch.remediation = result.remediation
-      upd(patch)
-    } catch (err) {
-      setTriageError(err.message?.includes('configurado') ? 'AI Assistant não configurado.' : (err.message || 'Erro'))
-    } finally {
-      setTriaging(false)
-    }
   }
 
   const cves      = editing.cves      ?? []
@@ -2302,21 +1999,10 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="label mb-0">Severidade</label>
-                    <button
-                      type="button"
-                      onClick={runTriage}
-                      disabled={triaging || !editing.title}
-                      title="Deixar a IA sugerir severidade, CWE e remediação com base no título e descrição"
-                      className="flex items-center gap-1 text-[10px] text-cyber-accent hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {triaging ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      {triaging ? 'Analisando…' : 'Sugerir com IA'}
-                    </button>
                   </div>
                   <select className="input" value={editing.severity} onChange={e => upd({ severity: e.target.value })}>
                     {Object.entries(SEVERITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                   </select>
-                  {triageError && <p className="text-[10px] text-red-400 mt-1">{triageError}</p>}
                 </div>
                 <div>
                   <label className="label">Status</label>
@@ -2384,54 +2070,9 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
                 <textarea
                   className="input min-h-[90px]"
                   value={editing.description}
-                  onChange={e => {
-                    upd({ description: e.target.value })
-                    scheduleAutoTriage(editing.title, e.target.value)
-                  }}
+                  onChange={e => upd({ description: e.target.value })}
                   placeholder="Descreva a vulnerabilidade encontrada..."
                 />
-                {/* Auto-triage suggestion banner */}
-                {autoTriaging && (
-                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
-                    <span className="inline-block w-3 h-3 border-2 border-cyber-accent/40 border-t-cyber-accent rounded-full animate-spin" />
-                    IA analisando…
-                  </div>
-                )}
-                {autoSuggestion && !autoTriaging && (
-                  <div className="mt-2 p-3 rounded-lg border border-cyber-accent/30 bg-cyber-accent/5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-cyber-accent flex items-center gap-1.5">
-                        ✨ Sugestão IA
-                      </span>
-                      <button onClick={() => setAutoSuggestion(null)} className="text-slate-600 hover:text-slate-400 text-[10px]">✕</button>
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-[11px]">
-                      <span className="text-slate-400">Severidade:</span>
-                      <span className={`font-bold ${
-                        autoSuggestion.severity === 'critical' ? 'text-red-400' :
-                        autoSuggestion.severity === 'high' ? 'text-orange-400' :
-                        autoSuggestion.severity === 'medium' ? 'text-yellow-400' :
-                        'text-blue-400'
-                      }`}>{autoSuggestion.severity}</span>
-                      {autoSuggestion.cwes.length > 0 && (
-                        <>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-slate-400">CWE:</span>
-                          <span className="text-slate-300">{autoSuggestion.cwes.join(', ')}</span>
-                        </>
-                      )}
-                    </div>
-                    {autoSuggestion.vuln_type && (
-                      <div className="text-[11px] text-slate-500">Tipo: <span className="text-slate-300">{autoSuggestion.vuln_type}</span></div>
-                    )}
-                    <button
-                      onClick={applyAutoSuggestion}
-                      className="w-full text-[11px] py-1.5 rounded bg-cyber-accent/20 text-cyber-accent hover:bg-cyber-accent/30 transition-colors font-medium"
-                    >
-                      Aplicar sugestão
-                    </button>
-                  </div>
-                )}
               </div>
 
               <div>
@@ -2610,14 +2251,6 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
                 />
               </div>
 
-              {pocImages.length > 0 && (
-                <OcrSection
-                  pocImages={pocImages}
-                  onInsertText={text =>
-                    upd({ notes: (editing.notes || '') + '\n\n**OCR extraído:**\n' + text })
-                  }
-                />
-              )}
             </div>
           )}
 
@@ -2661,35 +2294,11 @@ function FindingModal({ editing, setEditing, targets, onClose, onSave, allFindin
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-cyber-border shrink-0 bg-cyber-card space-y-2">
-          {ghResult && (
-            <div className="text-xs text-green-400 flex items-center gap-1">
-              Issue criada:
-              <a href={ghResult.html_url} target="_blank" rel="noopener noreferrer"
-                className="underline hover:text-green-300">
-                #{ghResult.issue_number}
-              </a>
-            </div>
-          )}
-          {ghError && <div className="text-xs text-red-400">{ghError}</div>}
           <div className="flex items-center justify-between">
             <div className="text-xs text-slate-600">
               {editing.id && editing.updatedAt && `Atualizado ${formatDate(editing.updatedAt)}`}
             </div>
             <div className="flex gap-2">
-              {editing.id && (
-                <button
-                  onClick={createGithubIssue}
-                  disabled={ghLoading}
-                  title="Criar GitHub Issue para este finding"
-                  className="btn-ghost text-xs flex items-center gap-1 disabled:opacity-60"
-                >
-                  {ghLoading
-                    ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                    : <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
-                  }
-                  GitHub Issue
-                </button>
-              )}
               <button onClick={onClose} className="btn-secondary">Cancelar</button>
               <button onClick={onSave}  className="btn-primary">
                 {editing.id ? 'Salvar alterações' : 'Criar finding'}

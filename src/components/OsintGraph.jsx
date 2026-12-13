@@ -376,18 +376,7 @@ function NodePanel({ node, edges, nodes, onUpdate, onDelete, onClose, onEnrich }
           <div className="grid grid-cols-2 gap-1.5">
             {(node.type === 'domain' || node.type === 'subdomain') && (
               <>
-                <button onClick={() => onEnrich('whois', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">WHOIS</button>
-                <button onClick={() => onEnrich('dns', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">DNS lookup</button>
-                <button onClick={() => onEnrich('subdomains', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">Subdomínios</button>
                 <button onClick={() => onEnrich('shodan', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">Shodan</button>
-              </>
-            )}
-            {node.type === 'ip' && (
-              <>
-                <button onClick={() => onEnrich('rdns', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">rDNS</button>
-                <button onClick={() => onEnrich('asn', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">ASN Info</button>
-                <button onClick={() => onEnrich('geo', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">Geoloc</button>
-                <button onClick={() => onEnrich('ports', node)} className="px-2 py-1.5 text-[10px] border border-cyber-border rounded hover:border-cyber-accent/50 text-slate-400 hover:text-slate-200 transition-colors">Portas</button>
               </>
             )}
             {node.type === 'email' && (
@@ -675,59 +664,12 @@ export default function OsintGraph() {
     log(`[${action}] ${node.label}`, 'info')
     setShowLog(true)
 
-    if (action === 'dns') {
-      try {
-        const res = await fetch(`/api/tools/whois-dns?target=${encodeURIComponent(node.label)}&type=dns`)
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = await res.json()
-        const records = data.dns || {}
-        let added = 0
-        if (records.A) {
-          records.A.forEach(ip => {
-            const nid = addNode({ type: 'ip', label: ip, notes: `DNS A record for ${node.label}` })
-            if (nid) { addEdge({ source: node.id, target: nid, label: 'resolves-to' }); added++ }
-          })
-        }
-        if (records.MX) {
-          records.MX.forEach(mx => {
-            const host = mx.replace(/^\d+\s+/, '').trim()
-            const nid = addNode({ type: 'domain', label: host, notes: `MX record for ${node.label}` })
-            if (nid) { addEdge({ source: node.id, target: nid, label: 'mx-record' }); added++ }
-          })
-        }
-        if (records.NS) {
-          records.NS.forEach(ns => {
-            const nid = addNode({ type: 'domain', label: ns, notes: `NS record for ${node.label}` })
-            if (nid) { addEdge({ source: node.id, target: nid, label: 'nameserver' }); added++ }
-          })
-        }
-        log(`DNS: adicionados ${added} nós`, 'success')
-      } catch (err) {
-        log(`DNS error: ${err.message}`, 'error')
-      }
-    }
-
-    else if (action === 'email_domain') {
+    if (action === 'email_domain') {
       const domain = node.label.split('@')[1]
       if (domain) {
         const nid = addNode({ type: 'domain', label: domain, notes: `Domain from email ${node.label}` })
         if (nid) addEdge({ source: node.id, target: nid, label: 'belongs-to' })
         log(`Adicionado domínio: ${domain}`, 'success')
-      }
-    }
-
-    else if (action === 'asn') {
-      try {
-        const res = await fetch(`/api/tools/asn-lookup?query=${encodeURIComponent(node.label)}`)
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = await res.json()
-        if (data.asn) {
-          const nid = addNode({ type: 'asn', label: `AS${data.asn}`, notes: data.org || '' })
-          if (nid) addEdge({ source: node.id, target: nid, label: 'belongs-to-asn' })
-          log(`ASN: AS${data.asn} — ${data.org || '?'}`, 'success')
-        }
-      } catch (err) {
-        log(`ASN error: ${err.message}`, 'error')
       }
     }
 

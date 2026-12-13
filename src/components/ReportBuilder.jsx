@@ -3,10 +3,9 @@ import DOMPurify from 'dompurify'
 import {
   FileText, Plus, Trash2, GripVertical, Eye, Edit3,
   Download, Copy, Check, ChevronDown, ChevronUp, X,
-  LayoutTemplate, RefreshCw, Sparkles, Loader2,
+  LayoutTemplate, RefreshCw,
 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
-import { api } from '../lib/api.js'
 
 // ─── Section type definitions ─────────────────────────────────────────────────
 const SECTION_TYPES = {
@@ -300,8 +299,6 @@ export default function ReportBuilder() {
   const [selectedFindingId, setSelectedFindingId] = useState('')
   const [viewMode, setViewMode]         = useState('edit') // 'edit' | 'preview'
   const [copied, setCopied]             = useState(false)
-  const [generating, setGenerating]     = useState(false)
-  const [genError, setGenError]         = useState('')
   const dragIdx                         = useRef(null)
 
   const selectedFinding = findings.find(f => f.id === selectedFindingId) || null
@@ -449,25 +446,6 @@ hr{border-color:#334155;margin:32px 0}</style></head>
     a.click(); URL.revokeObjectURL(url)
   }
 
-  async function generateWithAI() {
-    if (!filteredFindings.length) return
-    setGenerating(true); setGenError('')
-    try {
-      const result = await api.aiGenerateReport(filteredFindings, ctx.target, 'pentest', 'pt')
-      const content = result.report || result.content || ''
-      if (!content) throw new Error('AI não retornou conteúdo')
-      setSections([{
-        id: uid(), type: 'custom', title: 'Relatório Gerado por IA',
-        content, collapsed: false,
-      }])
-      setViewMode('preview')
-    } catch (err) {
-      setGenError(err.message || 'Erro ao gerar relatório')
-    } finally {
-      setGenerating(false)
-    }
-  }
-
   return (
     <div className="flex h-screen max-h-[calc(100vh-60px)] overflow-hidden">
       {/* Left sidebar: config + finding picker */}
@@ -535,15 +513,6 @@ hr{border-color:#334155;margin:32px 0}</style></head>
             className="flex-1 bg-transparent text-sm font-semibold text-slate-200 outline-none border-none min-w-0"
           />
           <div className="flex items-center gap-1.5 ml-auto flex-wrap">
-            {/* AI Generate */}
-            <button
-              onClick={generateWithAI}
-              disabled={generating || !filteredFindings.length}
-              className="flex items-center gap-1 text-xs px-3 py-1.5 border border-cyber-accent/30 rounded text-cyber-accent hover:bg-cyber-accent/10 disabled:opacity-40 transition-colors"
-            >
-              {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-              Gerar com IA
-            </button>
             {/* View toggle */}
             {['edit', 'preview'].map(m => (
               <button key={m} onClick={() => setViewMode(m)}
@@ -570,9 +539,6 @@ hr{border-color:#334155;margin:32px 0}</style></head>
           </div>
         </div>
 
-        {genError && (
-          <div className="mx-4 mt-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded px-3 py-2">{genError}</div>
-        )}
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-4">

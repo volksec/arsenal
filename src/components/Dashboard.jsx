@@ -1,14 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
 import {
   LayoutDashboard, Target, Bug, ShieldAlert, Trophy, Clock,
-  ArrowRight, AlertTriangle, Zap, KeyRound, Images, GitMerge,
-  CheckSquare, Wifi, WifiOff, Loader2, RefreshCw, Shield,
-  BarChart3, TrendingUp, Calendar, Globe, Server,
+  ArrowRight, AlertTriangle, KeyRound, Images, GitMerge,
+  CheckSquare, Shield, BarChart3, TrendingUp,
 } from 'lucide-react'
 import PageHeader from './PageHeader.jsx'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { SEVERITY, STATUS, formatDate } from '../lib/utils.js'
-import { api } from '../lib/api.js'
 
 const SEV_SCORE = { critical: 10, high: 6, medium: 3, low: 1, info: 0.25 }
 const STAT_MULT = { open: 1, confirmed: 1, triaging: 0.8, reported: 0.5, resolved: 0, duplicate: 0, wont_fix: 0.1 }
@@ -43,26 +40,6 @@ function StatCard({ icon: Icon, label, value, accent = 'text-cyber-accent', sub,
           <Icon size={18} />
         </div>
       </div>
-    </div>
-  )
-}
-
-function BackendBadge({ connected, jobs, onNavigate }) {
-  return (
-    <div
-      className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer transition-colors ${
-        connected
-          ? 'border-green-500/30 bg-green-500/10 text-green-400 hover:bg-green-500/15'
-          : 'border-slate-600/30 bg-slate-700/20 text-slate-500 hover:bg-slate-700/30'
-      }`}
-      onClick={() => onNavigate(connected ? 'autorecon' : 'bsettings')}
-    >
-      {connected
-        ? <Wifi size={12} />
-        : <WifiOff size={12} />}
-      {connected
-        ? jobs > 0 ? `Backend · ${jobs} scan${jobs !== 1 ? 's' : ''} ativo${jobs !== 1 ? 's' : ''}` : 'Backend conectado'
-        : 'Backend offline'}
     </div>
   )
 }
@@ -151,36 +128,6 @@ export default function Dashboard({ onNavigate }) {
   const [mitreMaps]   = useLocalStorage('pa::mitre-mappings', {})
   const [timeEntries] = useLocalStorage('pa::time-entries', [])
 
-  const [backendConnected, setBackendConnected] = useState(false)
-  const [activeJobs, setActiveJobs]             = useState([])
-  const [completedJobs, setCompletedJobs]       = useState([])
-  const [reconTargets, setReconTargets]         = useState([])
-  const [loadingBackend, setLoadingBackend]     = useState(true)
-
-  const fetchBackend = useCallback(async () => {
-    try {
-      const [jobs, completed, rTargets] = await Promise.all([
-        api.getJobs().catch(() => []),
-        api.getCompletedJobs().catch(() => []),
-        api.getReportTargets().catch(() => []),
-      ])
-      setActiveJobs(Array.isArray(jobs) ? jobs : [])
-      setCompletedJobs(Array.isArray(completed) ? completed : [])
-      setReconTargets(Array.isArray(rTargets) ? rTargets : [])
-      setBackendConnected(true)
-    } catch {
-      setBackendConnected(false)
-    } finally {
-      setLoadingBackend(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchBackend()
-    const iv = setInterval(fetchBackend, 15000)
-    return () => clearInterval(iv)
-  }, [fetchBackend])
-
   // Stats
   const open = findings.filter(f => ['open', 'triaging', 'confirmed', 'reported'].includes(f.status)).length
   const critical = findings.filter(f => f.severity === 'critical').length
@@ -212,15 +159,6 @@ export default function Dashboard({ onNavigate }) {
           subtitle="Visão geral do pipeline de pentest"
           className="mb-0"
         />
-        <div className="flex items-center gap-2">
-          {loadingBackend
-            ? <div className="flex items-center gap-1.5 text-xs text-slate-500"><Loader2 size={12} className="animate-spin" />Conectando...</div>
-            : <BackendBadge connected={backendConnected} jobs={activeJobs.length} onNavigate={onNavigate} />
-          }
-          <button onClick={fetchBackend} className="p-1.5 text-slate-600 hover:text-slate-300 transition-colors">
-            <RefreshCw size={13} />
-          </button>
-        </div>
       </div>
 
       <SlaAlert findings={findings} onNavigate={onNavigate} />
@@ -240,7 +178,6 @@ export default function Dashboard({ onNavigate }) {
         <StatCard icon={GitMerge}    label="Attack Paths"  value={attackPaths.length}                                          accent="text-pink-400"   onClick={() => onNavigate('tools')} />
         <StatCard icon={Shield}      label="MITRE Técnicas" value={mitreTechCount}                                             accent="text-indigo-400" onClick={() => onNavigate('tools')} />
         <StatCard icon={Clock}       label="Horas Totais"  value={`${totalHours.toFixed(1)}h`}                                 accent="text-cyan-400"   onClick={() => onNavigate('tools')} />
-        <StatCard icon={Globe}       label="Recon Targets" value={reconTargets.length}                                         accent="text-cyber-accent" onClick={() => onNavigate('autorecon')} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
@@ -284,50 +221,11 @@ export default function Dashboard({ onNavigate }) {
 
         {/* Right column */}
         <div className="space-y-4">
-          {/* Active scans */}
-          {backendConnected && (
-            <div className="card p-4">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-xs uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1.5">
-                  <Zap size={12} className="text-cyber-accent" />
-                  Recon Ativo
-                </h2>
-                <button onClick={() => onNavigate('autorecon')} className="text-xs text-cyber-accent hover:underline">
-                  Ir →
-                </button>
-              </div>
-              {activeJobs.length === 0 ? (
-                <div className="text-xs text-slate-500 py-2">Nenhum scan em execução.</div>
-              ) : (
-                <div className="space-y-2">
-                  {activeJobs.slice(0, 3).map(j => (
-                    <div key={j.id} className="flex items-center gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-cyber-accent animate-pulse flex-shrink-0" />
-                      <span className="text-xs text-slate-300 truncate flex-1">{j.target}</span>
-                      <span className="text-[10px] text-slate-500">{j.progress || 0}%</span>
-                    </div>
-                  ))}
-                  {activeJobs.length > 3 && (
-                    <div className="text-[10px] text-slate-600">+{activeJobs.length - 3} mais...</div>
-                  )}
-                </div>
-              )}
-              {completedJobs.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-cyber-border/50">
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                    <Server size={10} />
-                    {reconTargets.length} target{reconTargets.length !== 1 ? 's' : ''} com dados de recon
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Quick links */}
           <div className="card p-4">
             <h2 className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-3">Atalhos</h2>
             <div className="grid grid-cols-2 gap-2">
-              <QuickLink label="Auto Recon"   icon="🛰️" onClick={() => onNavigate('autorecon')} />
+              <QuickLink label="Recon Commands" icon="🛰️" onClick={() => onNavigate('recon')} />
               <QuickLink label="Findings"     icon="🐛" onClick={() => onNavigate('findings')} />
               <QuickLink label="MITRE"        icon="🛡️" onClick={() => onNavigate('tools')} />
               <QuickLink label="Credentials"  icon="🔑" onClick={() => onNavigate('tools')} />

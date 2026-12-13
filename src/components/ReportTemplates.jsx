@@ -1,5 +1,5 @@
-import { useMemo, useState, useRef, useEffect } from 'react'
-import { FileText, Download, Eye, Code, Edit2, RotateCcw, Printer, FileDown, Sparkles, X, Loader2, CheckSquare, Square, ChevronDown } from 'lucide-react'
+import { useMemo, useState, useEffect } from 'react'
+import { FileText, Download, Eye, Code, Edit2, RotateCcw, Printer, ChevronDown } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import PageHeader from './PageHeader.jsx'
@@ -8,7 +8,6 @@ import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import { REPORT_TEMPLATES, extractVars, renderTemplate } from '../data/reportTemplates.js'
 import { downloadFile, SEVERITY } from '../lib/utils.js'
 import { printReport } from '../lib/printReport.js'
-import { api } from '../lib/api.js'
 
 const TEXTAREA_VARS = new Set([
   'repro', 'poc', 'description', 'impact', 'remediation', 'summary',
@@ -74,180 +73,12 @@ const SEV_CL = {
   info:     'bg-slate-500/15 text-slate-400 border border-slate-500/30',
 }
 
-function AiReportModal({ onClose, onGenerated }) {
-  const [findings]       = useLocalStorage('pa::findings', [])
-  const [selected, setSelected] = useState(() => new Set(findings.map(f => f.id)))
-  const [reportType, setReportType] = useState('pentest')
-  const [language, setLanguage]     = useState('pt')
-  const [target, setTarget]         = useState('')
-  const [company, setCompany]           = useState('')
-  const [generating, setGenerating]     = useState(false)
-  const [execGenerating, setExecGenerating] = useState(false)
-  const [error, setError]               = useState('')
-
-  const sorted = useMemo(() =>
-    [...findings].sort((a, b) =>
-      (SEVERITY[b.severity]?.score ?? 0) - (SEVERITY[a.severity]?.score ?? 0)
-    ), [findings])
-
-  const allChecked = sorted.length > 0 && selected.size === sorted.length
-
-  function toggleAll() {
-    setSelected(allChecked ? new Set() : new Set(sorted.map(f => f.id)))
-  }
-
-  function getSelectedFindings() {
-    return sorted.filter(f => selected.has(f.id)).map(f => ({
-      title: f.title,
-      severity: f.severity,
-      url: f.url || '',
-      description: f.description || '',
-      remediation: f.remediation || '',
-      cvss: f.cvss || '',
-      cves: f.cves || [],
-      cwes: f.cwes || [],
-      vulnType: f.vulnType || '',
-    }))
-  }
-
-  async function generate() {
-    const toSend = getSelectedFindings()
-    if (!toSend.length) { setError('Selecione pelo menos 1 finding.'); return }
-    setGenerating(true); setError('')
-    try {
-      const { report } = await api.aiGenerateReport(toSend, target || null, reportType, language)
-      onGenerated(report)
-      onClose()
-    } catch (err) {
-      setError(err.message || 'Erro ao gerar relatório. Verifique a configuração do AI Assistant.')
-    } finally { setGenerating(false) }
-  }
-
-  async function generateExecutiveSummary() {
-    const toSend = getSelectedFindings()
-    if (!toSend.length) { setError('Selecione pelo menos 1 finding.'); return }
-    setExecGenerating(true); setError('')
-    try {
-      const res = await api.aiExecutiveSummary(toSend, target || null, language, company || null)
-      onGenerated(res.summary || '')
-      onClose()
-    } catch (err) {
-      setError(err.message || 'Erro ao gerar resumo executivo. Verifique a configuração do AI Assistant.')
-    } finally { setExecGenerating(false) }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="bg-cyber-card border border-cyber-border rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-5 py-4 border-b border-cyber-border shrink-0">
-          <Sparkles className="w-5 h-5 text-cyber-accent" />
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">Gerar Relatório com IA</h2>
-            <p className="text-xs text-slate-500">Relatório completo gerado automaticamente a partir dos seus findings</p>
-          </div>
-          <button onClick={onClose} className="ml-auto text-slate-500 hover:text-slate-300"><X className="w-5 h-5" /></button>
-        </div>
-
-        {/* Config */}
-        <div className="px-5 py-4 border-b border-cyber-border/50 shrink-0 space-y-3">
-          <div className="grid grid-cols-4 gap-3">
-            <div>
-              <label className="label text-xs">Tipo de Relatório</label>
-              <select className="input text-sm" value={reportType} onChange={e => setReportType(e.target.value)}>
-                <option value="pentest">Pentest Técnico</option>
-                <option value="bugbounty">Bug Bounty</option>
-                <option value="executive">Executive Summary</option>
-              </select>
-            </div>
-            <div>
-              <label className="label text-xs">Idioma</label>
-              <select className="input text-sm" value={language} onChange={e => setLanguage(e.target.value)}>
-                <option value="pt">Português (BR)</option>
-                <option value="en">English</option>
-              </select>
-            </div>
-            <div>
-              <label className="label text-xs">Alvo (opcional)</label>
-              <input className="input text-sm" value={target} onChange={e => setTarget(e.target.value)} placeholder="example.com" />
-            </div>
-            <div>
-              <label className="label text-xs">Empresa (opcional)</label>
-              <input className="input text-sm" value={company} onChange={e => setCompany(e.target.value)} placeholder="Acme Corp" />
-            </div>
-          </div>
-        </div>
-
-        {/* Findings list */}
-        <div className="flex items-center gap-2 px-5 py-2 border-b border-cyber-border/30 bg-cyber-bg/10 shrink-0">
-          <button className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200" onClick={toggleAll}>
-            {allChecked ? <CheckSquare className="w-3.5 h-3.5 text-cyber-accent" /> : <Square className="w-3.5 h-3.5" />}
-            {allChecked ? 'Desmarcar todos' : 'Selecionar todos'}
-          </button>
-          <span className="text-xs text-slate-500 ml-auto">{selected.size}/{sorted.length} findings</span>
-        </div>
-
-        {sorted.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-slate-600 text-sm p-8">
-            Nenhum finding encontrado. Adicione findings primeiro.
-          </div>
-        ) : (
-          <div className="flex-1 overflow-y-auto divide-y divide-cyber-border/20">
-            {sorted.map(f => (
-              <label key={f.id} className="flex items-center gap-3 px-5 py-2.5 cursor-pointer hover:bg-cyber-card/40">
-                <input type="checkbox" className="accent-cyan-400 shrink-0"
-                  checked={selected.has(f.id)} onChange={() => {
-                    const n = new Set(selected); n.has(f.id) ? n.delete(f.id) : n.add(f.id); setSelected(n)
-                  }} />
-                <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${SEV_CL[f.severity] || SEV_CL.info}`}>{f.severity}</span>
-                <span className="text-sm text-slate-300 truncate flex-1">{f.title}</span>
-                {f.url && <span className="text-xs text-slate-600 font-mono truncate max-w-[140px]">{f.url}</span>}
-              </label>
-            ))}
-          </div>
-        )}
-
-        {/* Footer */}
-        <div className="px-5 py-3 border-t border-cyber-border shrink-0">
-          {error && (
-            <p className="text-xs text-red-400 mb-2 flex items-center gap-1">
-              <X className="w-3 h-3" /> {error}
-            </p>
-          )}
-          <div className="flex gap-2 justify-end">
-            <button onClick={onClose} className="btn-secondary text-sm">Cancelar</button>
-            <button
-              onClick={generateExecutiveSummary}
-              disabled={generating || execGenerating || selected.size === 0}
-              className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-            >
-              {execGenerating ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando...</> : <><FileText className="w-3.5 h-3.5" /> Resumo Executivo</>}
-            </button>
-            <button
-              onClick={generate}
-              disabled={generating || execGenerating || selected.size === 0}
-              className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-            >
-              {generating ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando...</> : <><Sparkles className="w-3.5 h-3.5" /> Gerar Relatório</>}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export default function ReportTemplates() {
   const [activeId, setActiveId] = useLocalStorage('pa::reports::active', REPORT_TEMPLATES[0].id)
   const [valuesByTpl, setValuesByTpl] = useLocalStorage('pa::reports::values', {})
   const [previewMode, setPreviewMode] = useState('rendered')
-  const [pdfServerAvailable, setPdfServerAvailable] = useState(false)
-  const [pdfServerLoading, setPdfServerLoading] = useState(false)
-  const [docxLoading, setDocxLoading] = useState(false)
-  const [docxAvailable, setDocxAvailable] = useState(false)
   const [manualContent, setManualContent] = useState('')
   const [isManualOverride, setIsManualOverride] = useState(false)
-  const [showAiReport, setShowAiReport] = useState(false)
 
   const tpl = REPORT_TEMPLATES.find((t) => t.id === activeId) || REPORT_TEMPLATES[0]
   const vars = useMemo(() => extractVars(tpl.template), [tpl])
@@ -261,25 +92,6 @@ export default function ReportTemplates() {
     setManualContent('')
     setPreviewMode('rendered')
   }, [tpl.id])
-
-  const [reportFindings] = useLocalStorage('pa::findings', [])
-
-  // Check server-side PDF + DOCX availability on mount
-  useEffect(() => {
-    const port = window.location.port
-    const base = port === '5173' ? 'http://localhost:5000' : ''
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 2000)
-    fetch(`${base}/api/pdf/status`, { signal: controller.signal })
-      .then(r => r.json())
-      .then(data => { if (data.available) setPdfServerAvailable(true) })
-      .catch(() => {})
-      .finally(() => clearTimeout(timer))
-    fetch(`${base}/api/docx/status`, { signal: AbortSignal.timeout?.(2000) || new AbortController().signal })
-      .then(r => r.json())
-      .then(data => { if (data.available) setDocxAvailable(true) })
-      .catch(() => {})
-  }, [])
 
   function setVal(k, v) {
     setValuesByTpl({ ...valuesByTpl, [tpl.id]: { ...values, [k]: v } })
@@ -310,88 +122,8 @@ export default function ReportTemplates() {
     printReport(tpl.title, effectiveContent)
   }
 
-  async function exportDocx() {
-    setDocxLoading(true)
-    try {
-      const res = await api.exportReportDocx({
-        title: tpl.title,
-        findings: reportFindings.map(f => ({
-          title: f.title,
-          severity: f.severity || 'info',
-          status: f.status || 'open',
-          description: f.description || '',
-          steps_to_reproduce: f.steps_to_reproduce || '',
-          impact: f.impact || '',
-          recommendation: f.recommendation || f.remediation || '',
-          url: f.url || '',
-          cvss: f.cvss || '',
-          cwe: (f.cwes && f.cwes[0]) || f.cwe || '',
-        })),
-      })
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${tpl.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-report.docx`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      alert('Erro ao gerar DOCX: ' + (err.message || String(err)))
-    } finally {
-      setDocxLoading(false)
-    }
-  }
-
-  async function exportPdfServer() {
-    const port = window.location.port
-    const base = port === '5173' ? 'http://localhost:5000' : ''
-    const token = localStorage.getItem('pa::auth::token')
-    setPdfServerLoading(true)
-    try {
-      const res = await fetch(`${base}/api/pdf/report`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ title: tpl.title, markdown: effectiveContent }),
-      })
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`
-        try { const j = await res.json(); detail = j.detail || detail } catch {}
-        throw new Error(detail)
-      }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${tpl.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-report.pdf`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      alert('Erro ao gerar PDF: ' + (err.message || String(err)))
-    } finally {
-      setPdfServerLoading(false)
-    }
-  }
-
   return (
     <>
-      {showAiReport && (
-        <AiReportModal
-          onClose={() => setShowAiReport(false)}
-          onGenerated={md => {
-            setManualContent(md)
-            setIsManualOverride(true)
-            setPreviewMode('edit')
-            setShowAiReport(false)
-          }}
-        />
-      )}
       <PageHeader
         icon={FileText}
         title="Report Templates"
@@ -399,37 +131,8 @@ export default function ReportTemplates() {
         actions={
           <>
             <button onClick={clearAll} className="btn-ghost text-xs">Limpar valores</button>
-            <button onClick={() => setShowAiReport(true)} className="btn-secondary text-xs flex items-center gap-1"><Sparkles size={13} /> Gerar com IA</button>
             <button onClick={downloadMd} className="btn-ghost text-xs"><Download size={13} /> Baixar .md</button>
             <button onClick={exportPdf} className="btn-primary text-xs"><Printer size={13} /> Exportar PDF</button>
-            {pdfServerAvailable && (
-              <button
-                onClick={exportPdfServer}
-                disabled={pdfServerLoading}
-                className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60"
-              >
-                {pdfServerLoading ? (
-                  <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <FileDown size={13} />
-                )}
-                PDF (servidor)
-              </button>
-            )}
-            {docxAvailable && (
-              <button
-                onClick={exportDocx}
-                disabled={docxLoading}
-                className="btn-secondary text-xs flex items-center gap-1 disabled:opacity-60"
-              >
-                {docxLoading ? (
-                  <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <FileDown size={13} />
-                )}
-                Export DOCX
-              </button>
-            )}
           </>
         }
       />

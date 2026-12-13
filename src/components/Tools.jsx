@@ -8,19 +8,10 @@ import HashTool from './tools/HashTool.jsx'
 import HeaderAnalyzer from './tools/HeaderAnalyzer.jsx'
 import UuidGenerator from './tools/UuidGenerator.jsx'
 import CpfGenerator from './tools/CpfGenerator.jsx'
-import SslTlsAnalyzer from './tools/SslTlsAnalyzer.jsx'
 import ScopeValidator from './tools/ScopeValidator.jsx'
-import NucleiTemplates from './tools/NucleiTemplates.jsx'
-import AsnLookup from './tools/AsnLookup.jsx'
-import GraphQLDiscovery from './tools/GraphQLDiscovery.jsx'
-import CodeReview from './tools/CodeReview.jsx'
 import TechDetector from './tools/TechDetector.jsx'
-import HttpReplayer from './tools/HttpReplayer.jsx'
-import WordlistGenerator from './tools/WordlistGenerator.jsx'
 import FindingTemplates from './tools/FindingTemplates.jsx'
-import WhoisDns from './tools/WhoisDns.jsx'
 import CveSearch from './tools/CveSearch.jsx'
-import PayloadFuzzer from './tools/PayloadFuzzer.jsx'
 import FindingMerger from './tools/FindingMerger.jsx'
 import ReportGenerator from './tools/ReportGenerator.jsx'
 import ComplianceMapper from './tools/ComplianceMapper.jsx'
@@ -42,19 +33,10 @@ const TABS = [
   { id: 'jwt',       label: 'JWT Decoder' },
   { id: 'hash',      label: 'Hash Generator' },
   { id: 'headers',   label: 'Security Headers' },
-  { id: 'ssl',       label: 'SSL/TLS Analyzer' },
   { id: 'scope',     label: 'Scope Validator' },
-  { id: 'asn',       label: 'ASN Lookup' },
-  { id: 'nuclei',    label: 'Nuclei Templates' },
-  { id: 'graphql',   label: 'GraphQL Discovery' },
-  { id: 'codereview',label: 'Code Review (AI)' },
   { id: 'techdetect',label: 'Tech Detector' },
-  { id: 'httpreplay', label: 'HTTP Replayer' },
-  { id: 'wordlist',   label: 'Wordlist Generator' },
   { id: 'templates',  label: 'Finding Templates' },
-  { id: 'whoisdns',   label: 'WHOIS / DNS' },
   { id: 'cvesearch',  label: 'CVE Search (NVD)' },
-  { id: 'payloadfuzzer', label: 'Payload Fuzzer' },
   { id: 'findingmerger', label: 'Finding Merger' },
   { id: 'reportgen', label: 'Report Generator' },
   { id: 'compliance', label: 'Compliance Mapper' },
@@ -106,19 +88,10 @@ export default function Tools() {
       {tab === 'jwt'     && <JwtDecoder />}
       {tab === 'hash'    && <HashTool />}
       {tab === 'headers' && <HeaderAnalyzer />}
-      {tab === 'ssl'     && <SslTlsAnalyzer />}
       {tab === 'scope'   && <ScopeValidator />}
-      {tab === 'asn'     && <AsnLookup />}
-      {tab === 'nuclei'     && <NucleiTemplates />}
-      {tab === 'graphql'    && <GraphQLDiscovery />}
-      {tab === 'codereview' && <CodeReview />}
       {tab === 'techdetect' && <TechDetector />}
-      {tab === 'httpreplay'  && <HttpReplayer />}
-      {tab === 'wordlist'    && <WordlistGenerator />}
       {tab === 'templates'   && <FindingTemplates />}
-      {tab === 'whoisdns'    && <WhoisDns />}
       {tab === 'cvesearch'   && <CveSearch />}
-      {tab === 'payloadfuzzer' && <PayloadFuzzer />}
       {tab === 'findingmerger' && <FindingMerger />}
       {tab === 'reportgen' && <ReportGenerator />}
       {tab === 'compliance' && <ComplianceMapper />}
